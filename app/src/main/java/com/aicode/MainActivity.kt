@@ -226,6 +226,7 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var browserManager: com.aicode.feature.agent.domain.tool.browser.BrowserManager
 
+    private var lastStoppedElapsedMs: Long = 0L
     private val touchLockActiveFlow = MutableStateFlow(false)
     private var savedScreenBrightness: Float? = null
     private var currentDarkTheme: Boolean = false
@@ -252,6 +253,10 @@ class MainActivity : ComponentActivity() {
 
     @Suppress("DEPRECATION") // 全局更新 application resources locale，createConfigurationContext 无法替代
     override fun onCreate(savedInstanceState: Bundle?) {
+        com.aicode.core.util.FileLogger.i(
+            "MainActivity",
+            "onCreate: restored=${savedInstanceState != null}, mem=${AIEditorApp.collectMemorySummary(this)}"
+        )
         // 从冷启动闪屏主题恢复为应用主主题
         setTheme(R.style.Theme_AICode)
         // 绘制到系统状态栏/导航栏之下，让应用背景与系统栏融为一体（消除割裂的色块）。
@@ -442,6 +447,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        browserManager.setAppForeground(true)
+        (applicationContext as? AIEditorApp)?.syncSshKeepalive()
+    }
+
     override fun onResume() {
         super.onResume()
         // 远程模式回到前台时，若 SSH 断了立即触发重连，不等 supervisor 轮询
@@ -452,6 +463,25 @@ class MainActivity : ComponentActivity() {
             lifecycleScope.launch {
                 runCatching { remoteSshConnection.tryReconnectIfDisconnected() }
             }
+        }
+    }
+
+    override fun onStop() {
+        lastStoppedElapsedMs = SystemClock.elapsedRealtime()
+        browserManager.setAppForeground(false)
+        super.onStop()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level in android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW..android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        ) {
+            com.aicode.core.util.FileLogger.i(
+                "MainActivity",
+                "onTrimMemory: level=$level, mem=${AIEditorApp.collectMemorySummary(this)}"
+            )
         }
     }
 
@@ -526,6 +556,17 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        val bgDurationMs = if (lastStoppedElapsedMs > 0L) {
+            SystemClock.elapsedRealtime() - lastStoppedElapsedMs
+        } else {
+            -1L
+        }
+        com.aicode.core.util.FileLogger.i(
+            "MainActivity",
+            "onDestroy: finishing=$isFinishing, changingConfigs=$isChangingConfigurations, " +
+                "mask=0x${Integer.toHexString(changingConfigurations)}, bgMs=$bgDurationMs, " +
+                "mem=${AIEditorApp.collectMemorySummary(this)}"
+        )
         browserManager.detachHiddenHost()
         PluginWebViewCache.clear()
         releaseWallpaper()
