@@ -2587,4 +2587,10 @@
     <string name="teams_member_count">%1$d members</string>
     <string name="teams_new">New team</string>
     <string name="settings_teams">Teams</string>
+
+    <string name="chat_touch_lock">Touch lock</string>
+    <string name="touch_lock_active_title">Touch lock active</string>
+    <string name="touch_lock_hold_hint">Hold %1$d s to exit</string>
+    <string name="touch_lock_holding_countdown">Keep holding (%1$d s)</string>
+    <string name="touch_lock_unlock_cd">Hold for 3 seconds to exit touch lock</string>
 </resources>
