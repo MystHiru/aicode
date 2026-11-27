@@ -180,6 +180,11 @@ class GeneralSettingsRepository @Inject constructor(
         }
     }
 
+    /** 备份快照：SFTP 通道上限。 */
+    suspend fun sftpChannelLimitSnapshot(): Int = sftpChannelLimitFlow.first()
+
+    suspend fun restoreSftpChannelLimit(limit: Int) = setSftpChannelLimit(limit)
+
     /** 装配 provider 前读取一次最大重试次数。 */
     suspend fun maxNetworkRetries(): Int = maxNetworkRetriesFlow.first()
 

@@ -88,13 +88,13 @@ fun PluginWebPanelScreen(
     val backgroundColor = semantic.pageBackground.toArgb()
     val pageUrl = PluginWebViewFactory.pageUrl(page)
     var webViewEpoch by remember(page.cacheKey) { mutableIntStateOf(0) }
-    var renderGone by remember(page.cacheKey) { mutableStateOf(false) }
+    var renderGone by remember(page.cacheKey, webViewEpoch) { mutableStateOf(false) }
     val cached = remember(page.cacheKey, webViewEpoch) { PluginWebViewCache.take(page.cacheKey) }
     val cachedBridge = remember(page.cacheKey, webViewEpoch) {
         if (cached != null) PluginWebViewCache.takeBridge(page.cacheKey) else null
     }
-    var failed by remember(page.cacheKey) { mutableStateOf(false) }
-    var viewportReady by remember(page.cacheKey) { mutableStateOf(false) }
+    var failed by remember(page.cacheKey, webViewEpoch) { mutableStateOf(false) }
+    var viewportReady by remember(page.cacheKey, webViewEpoch) { mutableStateOf(false) }
     // WebView 在窗口中的位置与尺寸；布局线程更新，桥线程读取，用原子引用避免跨线程直接访问 View。
     val webViewOrigin = remember(page.cacheKey) { AtomicReference(Offset.Zero) }
     val webViewSize = remember(page.cacheKey) { AtomicReference(IntSize.Zero) }
@@ -110,19 +110,15 @@ fun PluginWebPanelScreen(
             themeVariables = { currentVariables },
             onPageFinished = { view ->
                 failed = false
-                renderGone = false
                 PluginWebViewCache.markLoaded(page.cacheKey, pageUrl, view)
                 view.evaluateJavascript(PluginThemeTokens.applyScript(currentVariables), null)
             },
             onMainFrameError = { failed = true },
-            onRenderProcessGone = { dead ->
-                PluginWebViewCache.evictView(dead)
-                renderGone = true
-                failed = true
-            }
+            onRenderProcessGone = PluginWebViewCache::evictView
         )).also { PluginWebViewCache.put(page.cacheKey, it) }
     }
 
+    val rendererExited = remember(webView) { java.util.concurrent.atomic.AtomicBoolean(false) }
     val bridge = remember(webView, page.cacheKey) {
         val bridge = cachedBridge ?: bridgeFactory({ script ->
             runCatching { webView.evaluateJavascript(script, null) }
@@ -168,9 +164,9 @@ fun PluginWebPanelScreen(
         }
     }
 
-    LaunchedEffect(webView, pageUrl, viewportReady) {
+    LaunchedEffect(webView, pageUrl, viewportReady, renderGone) {
         if (
-            viewportReady &&
+            viewportReady && !renderGone &&
             !PluginWebViewCache.isLoaded(page.cacheKey, pageUrl) &&
             !PluginWebViewCache.isLoading(page.cacheKey, pageUrl)
         ) {
@@ -200,7 +196,8 @@ fun PluginWebPanelScreen(
         onDispose { PluginOverlayController.unregisterAnchor(page.cacheKey) }
     }
 
-    LaunchedEffect(dark, variables) {
+    LaunchedEffect(webView, dark, variables, renderGone) {
+        if (renderGone) return@LaunchedEffect
         (webView.context as? ContextThemeWrapper)?.setTheme(PluginWebViewFactory.webViewThemeRes(dark))
         webView.setBackgroundColor(backgroundColor)
         webView.evaluateJavascript(PluginThemeTokens.applyScript(variables), null)
@@ -208,6 +205,10 @@ fun PluginWebPanelScreen(
 
     // 返回优先级：WebView 自身历史（hash 路由等）→ 页面注册的页面内返回 → 退出插件页。
     BackHandler {
+        if (renderGone) {
+            onClosePage()
+            return@BackHandler
+        }
         if (backDispatching) return@BackHandler
         if (webView.canGoBack()) {
             webView.goBack()
@@ -220,9 +221,14 @@ fun PluginWebPanelScreen(
         }
     }
 
-    DisposableEffect(webView, lifecycleOwner) {
+    DisposableEffect(page.cacheKey, webView, lifecycleOwner) {
         val lifecycle = lifecycleOwner.lifecycle
+        val stopObservingRenderer = PluginWebViewCache.observeRendererExit(webView) {
+            rendererExited.set(true)
+            renderGone = true
+        }
         val observer = LifecycleEventObserver { _, event ->
+            if (renderGone) return@LifecycleEventObserver
             when (event) {
                 Lifecycle.Event.ON_RESUME -> webView.onResume()
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> webView.onPause()
@@ -236,8 +242,9 @@ fun PluginWebPanelScreen(
             webView.onPause()
         }
         onDispose {
+            stopObservingRenderer()
             lifecycle.removeObserver(observer)
-            webView.onPause()
+            if (!rendererExited.get()) webView.onPause()
             PluginWebViewCache.release(webView)
         }
     }
@@ -262,7 +269,7 @@ fun PluginWebPanelScreen(
                 }
             )
     ) {
-        androidx.compose.runtime.key(webViewEpoch) {
+        androidx.compose.runtime.key(page.cacheKey, webViewEpoch) {
             AndroidView(
                 factory = { webView },
                 modifier = Modifier
@@ -281,7 +288,7 @@ fun PluginWebPanelScreen(
             )
         }
 
-        if (failed) {
+        if (failed || renderGone) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -296,11 +303,10 @@ fun PluginWebPanelScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 TextButton(onClick = {
-                    failed = false
                     if (renderGone) {
-                        renderGone = false
                         webViewEpoch += 1
                     } else {
+                        failed = false
                         webView.loadUrl(pageUrl)
                     }
                 }) {

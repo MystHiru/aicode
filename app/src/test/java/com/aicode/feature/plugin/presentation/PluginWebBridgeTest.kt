@@ -449,6 +449,25 @@ class PluginWebBridgeTest {
     }
 
     @Test
+    fun evictViewNotifiesTheCurrentOwnerOfAPreloadedWebView() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val webView = WebView(context)
+        val bridge = mockk<PluginWebBridge>(relaxed = true)
+        every { bridge.isActive } returns true
+        var notified = false
+        PluginWebViewCache.put("preloaded", webView)
+        PluginWebViewCache.putBridge("preloaded", bridge)
+        val stopObserving = PluginWebViewCache.observeRendererExit(webView) { notified = true }
+
+        PluginWebViewCache.evictView(webView)
+        stopObserving()
+
+        assertTrue(notified)
+        assertNull(PluginWebViewCache.take("preloaded"))
+        verify { bridge.close() }
+    }
+
+    @Test
     fun evictViewRemovesDeadWebViewAndClosesItsBridge() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dead = WebView(context)

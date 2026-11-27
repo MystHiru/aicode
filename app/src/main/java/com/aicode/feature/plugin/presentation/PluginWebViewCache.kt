@@ -27,6 +27,7 @@ internal object PluginWebViewCache {
         var bridge: PluginWebBridge? = null
         var loadedUrl: String? = null
         var loadingUrl: String? = null
+        var onRendererExit: (() -> Unit)? = null
     }
 
     /** 访问顺序 LRU：[take] / [put] 命中的实例排到队尾。 */
@@ -111,6 +112,17 @@ internal object PluginWebViewCache {
         }
     }
 
+    /** 预热与复用共用一个 WebView，退出事件应交给当前持有页面的组合。 */
+    fun observeRendererExit(view: WebView, onExit: () -> Unit): () -> Unit {
+        val entry = pages.values.firstOrNull { it.view === view }
+            ?: superseded.firstOrNull { it.view === view }
+            ?: return {}
+        entry.onRendererExit = onExit
+        return {
+            if (entry.onRendererExit === onExit) entry.onRendererExit = null
+        }
+    }
+
     /** 渲染进程异常退出时摘除已销毁的 WebView 并关闭其孤立桥，避免复用死实例。 */
     fun evictView(view: WebView) {
         val pageIterator = pages.entries.iterator()
@@ -118,8 +130,7 @@ internal object PluginWebViewCache {
             val entry = pageIterator.next().value
             if (entry.view === view) {
                 pageIterator.remove()
-                closeBridgeIfUnreferenced(entry.bridge)
-                entry.bridge = null
+                onRendererExited(entry)
             }
         }
         val retiredIterator = superseded.iterator()
@@ -127,10 +138,17 @@ internal object PluginWebViewCache {
             val entry = retiredIterator.next()
             if (entry.view === view) {
                 retiredIterator.remove()
-                closeBridgeIfUnreferenced(entry.bridge)
-                entry.bridge = null
+                onRendererExited(entry)
             }
         }
+    }
+
+    private fun onRendererExited(entry: CachedPage) {
+        closeBridgeIfUnreferenced(entry.bridge)
+        entry.bridge = null
+        val notify = entry.onRendererExit
+        entry.onRendererExit = null
+        notify?.invoke()
     }
 
     private fun closeBridgeIfUnreferenced(bridge: PluginWebBridge?) {

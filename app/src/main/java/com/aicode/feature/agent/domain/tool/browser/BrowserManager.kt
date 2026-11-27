@@ -361,21 +361,20 @@ class BrowserManager @Inject constructor(
 
     /** 标记当前正在执行浏览器自动化调用，保证后台状态下也能临时保持目标 WebView 渲染激活。 */
     suspend fun <T> withAutomation(block: suspend () -> T): T {
-        withContext(Dispatchers.Main.immediate) {
-            val wakeNeeded = !appForeground && activeAutomationCount == 0
-            activeAutomationCount++
-            if (wakeNeeded) {
-                updateContainerView()
-            }
-        }
+        var counted = false
         try {
+            withContext(Dispatchers.Main.immediate) {
+                val wakeNeeded = !appForeground && activeAutomationCount == 0
+                activeAutomationCount++
+                counted = true
+                if (wakeNeeded) updateContainerView()
+            }
             return block()
         } finally {
-            withContext(NonCancellable + Dispatchers.Main.immediate) {
-                activeAutomationCount = (activeAutomationCount - 1).coerceAtLeast(0)
-                if (!appForeground && activeAutomationCount == 0) {
-                    pauseOffscreenTabs()
-                }
+            // 从主线程切回调用方时也可能被取消，仍须归还已经登记的使用计数。
+            if (counted) withContext(NonCancellable + Dispatchers.Main.immediate) {
+                activeAutomationCount--
+                if (!appForeground && activeAutomationCount == 0) pauseOffscreenTabs()
             }
         }
     }
@@ -416,7 +415,7 @@ class BrowserManager @Inject constructor(
     private fun pauseOffscreenTabs() {
         val host = hiddenHost
         tabs.forEach { tab ->
-            if (tab.webView.parent !== containerView) {
+            if (containerView == null || tab.webView.parent !== containerView) {
                 if (host != null && tab.webView.parent === host) {
                     host.removeView(tab.webView)
                 }

@@ -24,6 +24,7 @@ import io.mockk.mockk
 import io.mockk.justRun
 import dagger.Lazy
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -38,6 +39,7 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -171,13 +173,83 @@ class PluginOverlayManagerTest {
         }
     }
 
-    private fun createManager(plugins: MutableStateFlow<List<InstalledPlugin>>): PluginOverlayManager {
+    @Test
+    fun revokingPermissionDuringReloadClosesTheRecreatedWindow() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        ShadowSettings.setCanDrawOverlays(true)
+        val plugins = MutableStateFlow(listOf(plugin("1.0.0", 64, "ball.html")))
+        val permissions = mockk<PluginOverlayPermissionRepository>()
+        var granted = true
+        var pauseNextCheck = false
+        val checkStarted = CompletableDeferred<Unit>()
+        val continueCheck = CompletableDeferred<Unit>()
+        coEvery { permissions.isGranted(any()) } coAnswers {
+            val atCheck = granted
+            if (pauseNextCheck) {
+                pauseNextCheck = false
+                checkStarted.complete(Unit)
+                continueCheck.await()
+            }
+            atCheck
+        }
+        coEvery { permissions.revoke(any()) } coAnswers { granted = false }
+        val manager = createManager(plugins, permissions)
+        try {
+            manager.create("test.approval", "ball", buildJsonObject {})
+            // 让重载停在权限检查中，期间撤销授权，重载不得把窗口重建回来。
+            pauseNextCheck = true
+            manager.reloadPlugin("test.approval")
+            runCurrent()
+            checkStarted.await()
+            val revoke = async { manager.revokePermissionAndClosePlugin("test.approval") }
+            runCurrent()
+            assertFalse(revoke.isCompleted)
+            continueCheck.complete(Unit)
+            runCurrent()
+            revoke.await()
+            assertFalse(manager.hasOverlays())
+        } finally {
+            manager.closeAll()
+            shadowOf(Looper.getMainLooper()).idle()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun updateRejectsAfterOverlayPermissionIsRevoked() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        ShadowSettings.setCanDrawOverlays(true)
+        val plugins = MutableStateFlow(listOf(plugin("1.0.0", 64, "ball.html")))
+        val permissions = mockk<PluginOverlayPermissionRepository>()
+        var granted = true
+        coEvery { permissions.isGranted(any()) } coAnswers { granted }
+        val manager = createManager(plugins, permissions)
+        try {
+            manager.create("test.approval", "ball", buildJsonObject {})
+            granted = false
+            val error = runCatching {
+                manager.update("test.approval", "test.approval:ball", buildJsonObject {})
+            }.exceptionOrNull()
+            assertEquals("OVERLAY_NOT_AUTHORIZED", (error as PluginOverlayException).code)
+            assertTrue(manager.hasOverlays())
+        } finally {
+            manager.closeAll()
+            shadowOf(Looper.getMainLooper()).idle()
+            Dispatchers.resetMain()
+        }
+    }
+
+    private fun createManager(
+        plugins: MutableStateFlow<List<InstalledPlugin>>,
+        permissions: PluginOverlayPermissionRepository? = null
+    ): PluginOverlayManager {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val pluginManager = mockk<PluginManager>()
         every { pluginManager.plugins } returns plugins
         justRun { pluginManager.ensureLoaded() }
-        val permissions = mockk<PluginOverlayPermissionRepository>()
-        coEvery { permissions.isGranted(any()) } returns true
+        val permissionRepo = permissions ?: mockk<PluginOverlayPermissionRepository>().also {
+            coEvery { it.isGranted(any()) } returns true
+        }
         val positions = mockk<PluginOverlayPositionRepository>(relaxed = true)
         coEvery { positions.get(any(), any()) } returns null
         val foreground = mockk<AppForegroundMonitor>()
@@ -192,7 +264,7 @@ class PluginOverlayManagerTest {
             pluginManager = pluginManager,
             permissionService = mockk(relaxed = true),
             hostApiDispatcher = dispatcherLazy,
-            permissionRepository = permissions,
+            permissionRepository = permissionRepo,
             positionRepository = positions,
             appForegroundMonitor = foreground
         )

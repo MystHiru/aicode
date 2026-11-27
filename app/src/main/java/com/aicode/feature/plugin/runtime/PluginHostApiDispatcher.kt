@@ -264,7 +264,7 @@ class PluginHostApiDispatcher @Inject constructor(
     private suspend fun overlayCreate(pluginId: String, params: JsonObject): JsonElement =
         overlayManager.create(pluginId, (params["surface"] as? JsonPrimitive)?.contentOrNull, params)
 
-    private fun overlayClose(
+    private suspend fun overlayClose(
         pluginId: String,
         params: JsonObject,
         origin: PluginHostApiOrigin

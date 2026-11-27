@@ -268,14 +268,6 @@ class MainActivity : ComponentActivity() {
             savedScreenBrightness = savedInstanceState.getFloat(KEY_SAVED_BRIGHTNESS)
         }
 
-        // 挂载离屏 WebView 隐藏宿主，确保后台/离屏状态下 WebView 也能触发 onAttachedToWindow 完成首帧真实光栅化渲染
-        val hiddenHost = android.widget.FrameLayout(this).apply {
-            layoutParams = android.view.ViewGroup.LayoutParams(1, 1)
-            alpha = 0.001f
-            translationX = -10000f
-        }
-        findViewById<android.view.ViewGroup>(android.R.id.content)?.addView(hiddenHost)
-        browserManager.attachHiddenHost(hiddenHost)
         // 监听语言偏好变化，更新 Application/Activity locale 后重建。
         lifecycleScope.launch {
             languageSettings.languageFlow.drop(1).distinctUntilChanged().collect { tag ->
@@ -335,11 +327,12 @@ class MainActivity : ComponentActivity() {
             val bgAlpha by backgroundSettings.alphaFlow.collectAsStateWithLifecycle(initialValue = BackgroundSettingsRepository.DEFAULT_ALPHA)
             val bgKind by backgroundSettings.kindFlow.collectAsStateWithLifecycle(initialValue = BackgroundSettingsRepository.Kind.IMAGE)
             val bgActive = bgPath != null && bgAlpha > 0f
+            val touchLockActive by touchLockActiveFlow.collectAsStateWithLifecycle()
 
-            // MP4 与动态照片由 window 层 TextureView 播放；动态照片要先从 JPEG 容器里提取出 MP4。
-            LaunchedEffect(bgActive, bgKind, bgPath, bgAlpha) {
+            // TextureView 位于 Compose 遮罩之外；锁屏时停播并释放它，解锁后恢复壁纸。
+            LaunchedEffect(bgActive, bgKind, bgPath, bgAlpha, touchLockActive) {
                 val videoPath = when {
-                    !bgActive -> null
+                    !bgActive || touchLockActive -> null
                     bgKind == BackgroundSettingsRepository.Kind.MP4 -> bgPath
                     bgKind == BackgroundSettingsRepository.Kind.MOTION_PHOTO -> withContext(Dispatchers.IO) {
                         BackgroundSettingsRepository.extractMotionPhotoVideo(java.io.File(bgPath!!), cacheDir)
@@ -354,7 +347,6 @@ class MainActivity : ComponentActivity() {
                 AppThemeMode.DARK -> true
                 AppThemeMode.LIGHT -> false
             }
-            val touchLockActive by touchLockActiveFlow.collectAsStateWithLifecycle()
             val view = LocalView.current
             SideEffect {
                 currentDarkTheme = darkTheme
@@ -412,7 +404,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
-                        if (bgActive && bgKind == BackgroundSettingsRepository.Kind.GIF) {
+                        if (bgActive && !touchLockActive && bgKind == BackgroundSettingsRepository.Kind.GIF) {
                             com.aicode.feature.settings.presentation.component.GifBackgroundView(
                                 path = bgPath!!,
                                 alpha = bgAlpha
@@ -432,10 +424,21 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // 此时处于前台，启动前台服务一定被允许：若用户曾开启常驻保活，补上通知。
+        // 首次 setContent 会替换 content 的子 View，离屏宿主必须在之后挂载。
+        findViewById<android.view.ViewGroup>(android.R.id.content)?.let { content ->
+            val hiddenHost = android.widget.FrameLayout(this).apply {
+                alpha = 0.001f
+                translationX = -10000f
+            }
+            content.addView(hiddenHost, android.widget.FrameLayout.LayoutParams(1, 1))
+            browserManager.attachHiddenHost(hiddenHost)
+        }
+
+        // 若用户曾开启常驻保活，补上通知。
         lifecycleScope.launch {
             if (keepaliveSettings.isEnabled()) {
                 TerminalKeepaliveService.enablePersistent(this@MainActivity)
+                com.aicode.feature.terminal.domain.KeepaliveWorker.schedule(this@MainActivity)
             }
         }
 
@@ -648,12 +651,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun releaseWallpaperPlayerOnly() {
-        wallpaperPlayer?.let { player ->
-            runCatching {
-                player.stop()
-                player.release()
-            }
-        }
+        wallpaperPlayer?.let { player -> runCatching { player.release() } }
         wallpaperPlayer = null
     }
 

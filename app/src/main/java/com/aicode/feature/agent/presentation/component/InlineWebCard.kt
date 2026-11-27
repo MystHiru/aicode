@@ -25,9 +25,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +54,7 @@ internal val LocalBrowserUserAgent = staticCompositionLocalOf<String?> { null }
 
 /** 内嵌网页高度：给够视频播放器可视面积，又不至于一条消息占满整屏。 */
 private val InlineWebHeight = 260.dp
+private const val MAX_INLINE_WEBVIEW_RESTARTS = 1
 
 /**
  * 聊天内嵌网页：AI 用 browser 工具打开视频站点后，直接在这里播放。
@@ -140,58 +143,77 @@ private fun InlineWebView(
     userAgent: String?,
     onLoadingChanged: (Boolean) -> Unit
 ) {
-    var webView by remember { mutableStateOf<WebView?>(null) }
+    var webViewEpoch by remember(url) { mutableIntStateOf(0) }
+    var webView by remember(webViewEpoch) { mutableStateOf<WebView?>(null) }
 
-    DisposableEffect(Unit) {
+    // 只由持有者销毁：renderer 退出时仅摘除，换 epoch 后旧实例在这里回收。
+    val owned = webView
+    DisposableEffect(owned) {
         onDispose {
-            webView?.let { view ->
-                view.loadUrl("about:blank")
-                (view.parent as? ViewGroup)?.removeView(view)
-                view.destroy()
+            owned?.let { view ->
+                runCatching {
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    view.destroy()
+                }
             }
-            webView = null
         }
     }
 
-    AndroidView(
-        modifier = Modifier.fillMaxSize(),
-        factory = { ctx ->
-            WebView(ctx).apply {
-                setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                settings.apply {
-                    javaScriptEnabled = true
-                    domStorageEnabled = true
-                    // 视频站的播放键常由脚本触发，要求用户手势会让内嵌播放点不动
-                    mediaPlaybackRequiresUserGesture = false
-                    loadWithOverviewMode = true
-                    useWideViewPort = true
-                    allowFileAccess = false
-                    allowContentAccess = false
-                    builtInZoomControls = false
-                    displayZoomControls = false
-                }
-                if (!userAgent.isNullOrBlank()) {
-                    settings.userAgentString = userAgent
-                }
-                CookieManager.getInstance().setAcceptCookie(true)
-                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                webViewClient = object : WebViewClient() {
-                    override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-                        onLoadingChanged(true)
+    key(webViewEpoch) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    settings.apply {
+                        javaScriptEnabled = true
+                        domStorageEnabled = true
+                        // 视频站的播放键常由脚本触发，要求用户手势会让内嵌播放点不动
+                        mediaPlaybackRequiresUserGesture = false
+                        loadWithOverviewMode = true
+                        useWideViewPort = true
+                        allowFileAccess = false
+                        allowContentAccess = false
+                        builtInZoomControls = false
+                        displayZoomControls = false
                     }
+                    if (!userAgent.isNullOrBlank()) {
+                        settings.userAgentString = userAgent
+                    }
+                    CookieManager.getInstance().setAcceptCookie(true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                            onLoadingChanged(true)
+                        }
 
-                    override fun onPageFinished(view: WebView, url: String?) {
-                        onLoadingChanged(false)
+                        override fun onPageFinished(view: WebView, url: String?) {
+                            onLoadingChanged(false)
+                        }
+
+                        override fun onRenderProcessGone(
+                            view: WebView?,
+                            detail: android.webkit.RenderProcessGoneDetail?
+                        ): Boolean {
+                            // 不返回 true 会把宿主一起带走；重建上限内换实例，超过则停在失败态。
+                            (view?.parent as? ViewGroup)?.removeView(view)
+                            if (webViewEpoch < MAX_INLINE_WEBVIEW_RESTARTS) {
+                                webViewEpoch++
+                            } else {
+                                onLoadingChanged(false)
+                            }
+                            return true
+                        }
                     }
+                    loadUrl(url)
+                    webView = this
                 }
-                loadUrl(url)
-                webView = this
+            },
+            update = { view ->
+                if (view.url != url) view.loadUrl(url)
             }
-        },
-        update = { view ->
-            if (view.url != url) view.loadUrl(url)
-        }
-    )
+        )
+    }
 }
 
 /** 全屏网页。 */

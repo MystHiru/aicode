@@ -321,6 +321,9 @@ class AIEditorApp : Application(), Configuration.Provider {
     private var sshKeepaliveHeld = false
 
     override fun onCreate() {
+        TerminalKeepaliveService.onTaskRemovedCallback = {
+            synchronized(sshKeepaliveLock) { sshKeepaliveHeld = false }
+        }
         if (isCrashProcess(this)) {
             // 崩溃错误页运行在独立 :crash 进程中。
             // 坚决不执行 super.onCreate()（避免触发 Hilt 的 @Inject 字段注入与隐式业务类加载），

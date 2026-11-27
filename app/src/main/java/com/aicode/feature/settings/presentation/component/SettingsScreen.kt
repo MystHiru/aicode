@@ -975,16 +975,18 @@ internal fun SettingsScreen(
                     // 不渲染大屏「从左侧选择」占位，避免返回瞬间闪一下空态。
                     if (expanded) SettingsDetailPlaceholder()
                 } else {
-                    PluginPageHost(
-                        page = page,
-                        languageTag = pluginLanguageTag,
-                        pluginsViewModel = pluginsViewModel,
-                        onClose = {
-                            activePluginPage = null
-                            section = SettingsSection.Menu
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    key(page.cacheKey) {
+                        PluginPageHost(
+                            page = page,
+                            languageTag = pluginLanguageTag,
+                            pluginsViewModel = pluginsViewModel,
+                            onClose = {
+                                activePluginPage = null
+                                section = SettingsSection.Menu
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
 

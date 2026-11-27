@@ -27,9 +27,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.aicode.R
@@ -50,6 +52,7 @@ import compose.icons.feathericons.Maximize2
 
 /** 内联预览高度：超出在框内滚动，不撑爆整条消息。 */
 private val InlineHtmlHeight = 420.dp
+private const val MAX_INLINE_WEBVIEW_RESTARTS = 1
 
 /**
  * 聊天内联 HTML 渲染。
@@ -134,48 +137,64 @@ internal fun InlineHtmlView(
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun HtmlWebView(html: String) {
-    var webView by remember { mutableStateOf<WebView?>(null) }
+    var webViewEpoch by remember { mutableIntStateOf(0) }
+    var webView by remember(webViewEpoch) { mutableStateOf<WebView?>(null) }
 
-    DisposableEffect(Unit) {
+    // 只由持有者销毁：renderer 退出时仅摘除，换 epoch 后旧实例在这里回收。
+    val owned = webView
+    DisposableEffect(owned) {
         onDispose {
-            webView?.let { view ->
-                view.loadUrl("about:blank")
-                view.destroy()
+            owned?.let { view ->
+                runCatching {
+                    (view.parent as? android.view.ViewGroup)?.removeView(view)
+                    view.destroy()
+                }
             }
-            webView = null
         }
     }
 
-    AndroidView(
-        modifier = Modifier.fillMaxSize(),
-        factory = { ctx ->
-            WebView(ctx).apply {
-                setBackgroundColor(AndroidColor.WHITE)
-                settings.apply {
-                    javaScriptEnabled = true
-                    domStorageEnabled = true
-                    loadWithOverviewMode = true
-                    useWideViewPort = true
-                    allowFileAccess = false
-                    allowContentAccess = false
-                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                    builtInZoomControls = false
-                    displayZoomControls = false
+    key(webViewEpoch) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    setBackgroundColor(AndroidColor.WHITE)
+                    settings.apply {
+                        javaScriptEnabled = true
+                        domStorageEnabled = true
+                        loadWithOverviewMode = true
+                        useWideViewPort = true
+                        allowFileAccess = false
+                        allowContentAccess = false
+                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        builtInZoomControls = false
+                        displayZoomControls = false
+                    }
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView,
+                            request: WebResourceRequest
+                        ): Boolean = true
+
+                        override fun onRenderProcessGone(
+                            view: WebView?,
+                            detail: android.webkit.RenderProcessGoneDetail?
+                        ): Boolean {
+                            // 聊天内嵌页不返回 true 会连带杀掉宿主进程，这里只重建一次。
+                            (view?.parent as? android.view.ViewGroup)?.removeView(view)
+                            if (webViewEpoch < MAX_INLINE_WEBVIEW_RESTARTS) webViewEpoch++
+                            return true
+                        }
+                    }
+                    loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                    webView = this
                 }
-                webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(
-                        view: WebView,
-                        request: WebResourceRequest
-                    ): Boolean = true
-                }
-                loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
-                webView = this
+            },
+            update = { view ->
+                view.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
             }
-        },
-        update = { view ->
-            view.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
-        }
-    )
+        )
+    }
 }
 
 /** 全屏 HTML 预览。 */

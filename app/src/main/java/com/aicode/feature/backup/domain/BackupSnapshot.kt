@@ -42,6 +42,8 @@ data class BackupSnapshot(
     val firstByteTimeoutSec: Int = 300,
     val streamIdleTimeoutSec: Int = 300,
     val maxNetworkRetries: Int = 6,
+    /** 远程模式下并发的 SFTP 通道上限（1..20）；0 表示旧备份未包含该字段。 */
+    val sftpChannelLimit: Int = 0,
     val enterToSend: Boolean = false,
     val compactionThresholdPercent: Int = 90,
     val sendFileMaxSizeMb: Int = 100,
@@ -85,6 +87,8 @@ data class BackupMetadata(
     val firstByteTimeoutSec: Int = 300,
     val streamIdleTimeoutSec: Int = 300,
     val maxNetworkRetries: Int = 6,
+    /** 远程模式下并发的 SFTP 通道上限（1..20）；0 表示旧备份未包含该字段。 */
+    val sftpChannelLimit: Int = 0,
     val enterToSend: Boolean = false,
     val compactionThresholdPercent: Int = 90,
     val sendFileMaxSizeMb: Int = 100,
@@ -130,6 +134,7 @@ fun BackupSnapshot.toMetadata() = BackupMetadata(
     firstByteTimeoutSec = firstByteTimeoutSec,
     streamIdleTimeoutSec = streamIdleTimeoutSec,
     maxNetworkRetries = maxNetworkRetries,
+    sftpChannelLimit = sftpChannelLimit,
     enterToSend = enterToSend,
     compactionThresholdPercent = compactionThresholdPercent,
     sendFileMaxSizeMb = sendFileMaxSizeMb,

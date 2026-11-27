@@ -322,14 +322,13 @@ class PluginsViewModel @Inject constructor(
                 if (sourceChanged) {
                     val id = state.preview.manifest.id
                     shizukuPermissionRepository.revoke(id)
-                    overlayPermissionRepository.revoke(id)
+                    overlayManager.revokePermissionAndClosePlugin(id)
                     backupPermissionRepository.revoke(id)
                 }
             }
             when (result) {
                 is PluginInstallResult.Installed -> {
                     pluginRuntimeManager.closePlugin(result.pluginId)
-                    if (sourceChanged) overlayManager.closePlugin(result.pluginId)
                     syncProviders(result.pluginId)
                     pluginHookDispatcher.dispatchPluginInstalled(
                         result.pluginId,
@@ -489,6 +488,11 @@ class PluginsViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) { devSettingsRepository.setEnabled(enabled) }
     }
 
+    /** 关闭插件配置页时仅重载悬浮窗视图，不修改授权状态。 */
+    fun reloadOverlayPlugin(pluginId: String) {
+        overlayManager.reloadPlugin(pluginId)
+    }
+
     /** 索引仓库按输入行保存；停顿后再落盘，避免每个按键都写一次 DataStore。 */
     fun setIndexSourceText(text: String) {
         _indexSourceText.value = text
@@ -585,7 +589,11 @@ class PluginsViewModel @Inject constructor(
             if (!enabled) {
                 pluginTerminalRunner.closePlugin(id)
                 tipManager.dismissPlugin(id)
-                overlayManager.closePlugin(id)
+                if (manager.plugins.value.none { it.id == id }) {
+                    overlayManager.revokePermissionAndClosePlugin(id)
+                } else {
+                    overlayManager.closePlugin(id)
+                }
             }
         }
     }
@@ -597,12 +605,13 @@ class PluginsViewModel @Inject constructor(
             if (manager.plugins.value.none { it.id == id }) {
                 removeProviders(id)
                 shizukuPermissionRepository.revoke(id)
-                overlayPermissionRepository.revoke(id)
+                overlayManager.revokePermissionAndClosePlugin(id)
                 backupPermissionRepository.revoke(id)
+            } else {
+                overlayManager.closePlugin(id)
             }
             pluginTerminalRunner.closePlugin(id)
             tipManager.dismissPlugin(id)
-            overlayManager.closePlugin(id)
         }
     }
 
@@ -625,8 +634,7 @@ class PluginsViewModel @Inject constructor(
             if (granted) {
                 overlayPermissionRepository.grant(plugin.id)
             } else {
-                overlayPermissionRepository.revoke(plugin.id)
-                overlayManager.closePlugin(plugin.id)
+                overlayManager.revokePermissionAndClosePlugin(plugin.id)
             }
         }
     }

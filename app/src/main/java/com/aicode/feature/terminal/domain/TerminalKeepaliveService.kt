@@ -67,7 +67,9 @@ class TerminalKeepaliveService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        onTaskRemovedCallback?.invoke()
         super.onTaskRemoved(rootIntent)
+
         // 用户从最近任务划掉 app = 明确不要后台运行：停掉前台服务并取消 WorkManager 周期兜底，
         // 否则进程被杀后服务会被 START_STICKY 或 KeepaliveWorker 重新拉起并弹通知。
         // 开关本身保持不变，下次打开 app 时由 MainActivity / AIEditorApp 自动恢复。
@@ -153,21 +155,14 @@ class TerminalKeepaliveService : Service() {
             .onFailure { FileLogger.e(TAG, "startForeground failed", it) }
     }
 
-    /**
-     * 获取单把 Wi-Fi 锁，尽量保持 Wi-Fi 不休眠。延后到首次进入前台时惰性创建：
-     * API 29+ `WIFI_MODE_FULL_LOW_LATENCY` 已取代旧的 `WIFI_MODE_FULL_HIGH_PERF`，
-     * 不再双锁并持以降低后台功耗查杀概率。
-     */
+    /** 单把 Wi-Fi 锁；API 29–33 的 LOW_LATENCY 仅在前台亮屏生效，不能替代后台保活锁。 */
+    @Suppress("DEPRECATION")
     private fun acquireWifiLocks() {
         runCatching {
             if (!wifiLockInitialized) {
                 val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
-                wifiLock = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "AiCode:Keepalive:low-latency")
-                } else {
-                    @Suppress("DEPRECATION")
-                    wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "AiCode:Keepalive")
-                }.apply { setReferenceCounted(false) }
+                wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "AiCode:Keepalive")
+                    .apply { setReferenceCounted(false) }
                 wifiLockInitialized = true
             }
             wifiLock?.let { lock -> if (!lock.isHeld) lock.acquire() }
@@ -184,6 +179,8 @@ class TerminalKeepaliveService : Service() {
         private const val TAG = "TerminalKeepaliveService"
         private const val NOTIFICATION_ID = 1
         private const val CHANNEL_ID = "terminal_service"
+        @Volatile
+        internal var onTaskRemovedCallback: (() -> Unit)? = null
         const val ACTION_START_SESSION = "com.aicode.action.START_SESSION"
         const val ACTION_STOP_SESSION = "com.aicode.action.STOP_SESSION"
         const val ACTION_ENABLE_PERSISTENT = "com.aicode.action.ENABLE_PERSISTENT"

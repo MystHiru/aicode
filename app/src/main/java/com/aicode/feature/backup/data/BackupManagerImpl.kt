@@ -385,6 +385,8 @@ class BackupManagerImpl @Inject constructor(
         firstByteTimeoutSec = if (options.appSettings) generalSettingsRepository.firstByteTimeoutSecSnapshot() else 300,
         streamIdleTimeoutSec = if (options.appSettings) generalSettingsRepository.streamIdleTimeoutSecSnapshot() else 0,
         maxNetworkRetries = if (options.appSettings) generalSettingsRepository.maxNetworkRetriesSnapshot() else 6,
+        // 0 = 旧备份无此字段，恢复时跳过，保留当前值。
+        sftpChannelLimit = if (options.appSettings) generalSettingsRepository.sftpChannelLimitSnapshot() else 0,
         enterToSend = if (options.appSettings) generalSettingsRepository.enterToSendSnapshot() else false,
         compactionThresholdPercent = if (options.appSettings) generalSettingsRepository.compactionThresholdPercentSnapshot() else 90,
         sendFileMaxSizeMb = if (options.appSettings) generalSettingsRepository.sendFileMaxSizeMbSnapshot() else 100,
@@ -750,6 +752,7 @@ class BackupManagerImpl @Inject constructor(
             generalSettingsRepository.restoreFirstByteTimeoutSec(meta.firstByteTimeoutSec)
             generalSettingsRepository.restoreStreamIdleTimeoutSec(meta.streamIdleTimeoutSec)
             generalSettingsRepository.restoreMaxNetworkRetries(meta.maxNetworkRetries)
+            if (meta.sftpChannelLimit > 0) generalSettingsRepository.restoreSftpChannelLimit(meta.sftpChannelLimit)
             generalSettingsRepository.restoreEnterToSend(meta.enterToSend)
             generalSettingsRepository.restoreCompactionThresholdPercent(meta.compactionThresholdPercent)
             generalSettingsRepository.restoreSendFileMaxSizeMb(meta.sendFileMaxSizeMb)
