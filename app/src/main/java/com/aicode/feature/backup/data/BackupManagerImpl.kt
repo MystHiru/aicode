@@ -869,6 +869,7 @@ class BackupManagerImpl @Inject constructor(
         isEnabled = isEnabled,
         useFullUrl = useFullUrl,
         useResponseApi = useResponseApi,
+        useResponseWebSocket = useResponseWebSocket,
         anthropicCacheBreakpoints = anthropicCacheBreakpoints,
         openaiChatCacheKey = openaiChatCacheKey,
         dashboardScriptPath = dashboardScriptPath,
@@ -895,6 +896,7 @@ class BackupManagerImpl @Inject constructor(
         isEnabled = isEnabled,
         useFullUrl = useFullUrl,
         useResponseApi = useResponseApi,
+        useResponseWebSocket = useResponseWebSocket ?: false,
         anthropicCacheBreakpoints = anthropicCacheBreakpoints ?: true,
         openaiChatCacheKey = openaiChatCacheKey ?: false,
         dashboardScriptPath = dashboardScriptPath ?: "",
@@ -931,7 +933,7 @@ class BackupManagerImpl @Inject constructor(
 
     private fun ChatSessionEntity.toDto() = ChatSessionDto(
         id = id, title = title, createdAt = createdAt, updatedAt = updatedAt, workspacePath = workspacePath,
-        mode = mode, modeBeforePlan = modeBeforePlan, reasoningEffort = reasoningEffort, providerId = providerId,
+        mode = mode, modeBeforePlan = modeBeforePlan, reasoningEffort = reasoningEffort, fastMode = fastMode, providerId = providerId,
         model = model, isPinned = isPinned, parentId = parentId, subagentType = subagentType,
         workflowId = workflowId, workflowState = workflowState,
         backendInstanceId = backendInstanceId, workspaceId = workspaceId
@@ -939,7 +941,7 @@ class BackupManagerImpl @Inject constructor(
 
     private fun ChatSessionDto.toEntity() = ChatSessionEntity(
         id = id, title = title, createdAt = createdAt, updatedAt = updatedAt, workspacePath = workspacePath,
-        mode = mode, modeBeforePlan = modeBeforePlan, reasoningEffort = reasoningEffort, providerId = providerId,
+        mode = mode, modeBeforePlan = modeBeforePlan, reasoningEffort = reasoningEffort, fastMode = fastMode, providerId = providerId,
         model = model, isPinned = isPinned, parentId = parentId, subagentType = subagentType,
         workflowId = workflowId, workflowState = workflowState,
         backendInstanceId = backendInstanceId, workspaceId = workspaceId

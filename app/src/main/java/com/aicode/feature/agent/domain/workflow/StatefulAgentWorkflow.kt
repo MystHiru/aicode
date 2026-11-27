@@ -472,6 +472,8 @@ class StatefulAgentWorkflow @Inject constructor(
         var hookErrorCode: String? = null
         var hookToolCalls = 0
         var hookMode = context.mode.name
+        // 本轮实际使用的 provider；WebSocket 需要随本轮结束释放，否则连接会随会话一直挂着。
+        var runProvider: AIProvider? = null
         val hookScope = if (context.agentDefinition != null) "subagent" else "main"
         val hookAgentName = context.agentDefinition?.name
 
@@ -518,6 +520,7 @@ class StatefulAgentWorkflow @Inject constructor(
         val providerStartedNs = System.nanoTime()
         FileLogger.memoryCheckpoint(TAG, "provider.start", details = "operation=$providerStartedNs")
         val aiProvider = getEffectiveProvider(currentContext)
+        runProvider = aiProvider
         FileLogger.memoryCheckpoint(
             TAG,
             "provider.ready",
@@ -640,7 +643,13 @@ class StatefulAgentWorkflow @Inject constructor(
                             // 发送前按实际模型的视觉能力处理图片（同 execute 路径）。
                             val supportsVision = activeModelSupportsVision(currentContext)
                             val messagesToSend = sanitizeImagesForModel(compactedMessages, supportsVision)
-                            providerInUse.completeStream(systemPrompt, messagesToSend, currentTools, currentContext.reasoningEffort)
+                            providerInUse.completeStream(
+                                systemPrompt = systemPrompt,
+                                messages = messagesToSend,
+                                tools = currentTools,
+                                reasoningEffort = currentContext.reasoningEffort,
+                                fastMode = currentContext.fastMode
+                            )
                                 .collect { stream.onChunk(it) }
                             // 节流窗口内可能还压着最新累积文本：补发，保证 UI 尾巴拿到完整文本再交接落库。
                             stream.flush()
@@ -1089,6 +1098,7 @@ class StatefulAgentWorkflow @Inject constructor(
         send(AgentEvent.Completed)
         hookCompleted = true
     }.onCompletion { cause ->
+        runCatching { runProvider?.close() }
         if (!hookStarted || hookSessionId == null) return@onCompletion
         val status = when {
             hookCompleted -> if (hookTerminalError) "error" else "success"

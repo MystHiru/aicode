@@ -10,7 +10,8 @@ import com.aicode.feature.settings.domain.model.AIProviderConfig
 import com.aicode.feature.settings.domain.model.ProviderType
 import javax.inject.Inject
 import javax.inject.Singleton
-
+import javax.inject.Named
+import okhttp3.OkHttpClient
 /**
  * 按提供商配置装配一个新的 [AIProvider] 实例。
  *
@@ -20,11 +21,15 @@ import javax.inject.Singleton
 @Singleton
 class ProviderInstanceFactory @Inject constructor(
     private val openAIApi: OpenAIApi,
+    private val okHttpClient: OkHttpClient,
+    @Named("OpenAIResponsesWebSocket") private val webSocketClient: OkHttpClient,
     private val anthropicApi: AnthropicApi,
     private val geminiApi: GeminiApi,
     private val keyRotator: ProviderKeyRotator,
     private val modelMetadataService: ModelMetadataService,
-    private val generalSettingsRepository: GeneralSettingsRepository
+    private val generalSettingsRepository: GeneralSettingsRepository,
+    /** 仅用于判断是否存在生效的 `agent.http.before`：那只处理带 JSON 正文的 POST。用 Lazy 断开依赖环。 */
+    private val pluginHookDispatcher: dagger.Lazy<com.aicode.feature.plugin.runtime.PluginHookDispatcher>
 ) {
 
     suspend fun create(config: AIProviderConfig, scopeId: String?): AIProvider {
@@ -33,7 +38,7 @@ class ProviderInstanceFactory @Inject constructor(
                 it.cacheBreakpointsEnabled = config.anthropicCacheBreakpoints
             }
             ProviderType.GEMINI -> GeminiAdapter(geminiApi)
-            else -> OpenAIAdapter(openAIApi).also {
+            else -> OpenAIAdapter(openAIApi, okHttpClient, webSocketClient).also {
                 it.chatCacheKeyEnabled = config.openaiChatCacheKey
             }
         }
@@ -73,6 +78,12 @@ class ProviderInstanceFactory @Inject constructor(
         provider.model = config.effectiveModel
         provider.useFullUrl = config.useFullUrl
         provider.useResponseApi = config.useResponseApi
+        if (provider is OpenAIAdapter) {
+            // WebSocket 握手是 GET，插件 `agent.http.before` 拦不到（它只处理带 JSON 正文的 POST），
+            // 有生效 hook 时继续走 SSE，避免插件注入的请求头被静默绕过。
+            provider.useResponseWebSocket = config.useResponseApi && config.useResponseWebSocket &&
+                !pluginHookDispatcher.get().hasHttpHooks()
+        }
         provider.providerId = config.id
         provider.logSessionId = scopeId
         provider.customHeaders = config.customHeaders
