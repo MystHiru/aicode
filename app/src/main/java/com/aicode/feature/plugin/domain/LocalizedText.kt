@@ -19,7 +19,9 @@ data class LocalizedText(val values: Map<String, String>) {
         val language = tag.substringBefore('-')
         return values[tag]
             ?: values[language]
+            // 中文先按简繁/地区挑，再落到「同语言任意地区」，否则 zh 会先命中 zh-CN 而丢掉繁体偏好。
             ?: (if (language == "zh") chineseFallback(tag) else null)
+            ?: values.entries.firstOrNull { normalize(it.key).substringBefore('-') == language }?.value
             ?: values[DEFAULT_KEY]
             ?: values["en"]
             ?: values.values.first()

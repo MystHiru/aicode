@@ -18,6 +18,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -187,6 +188,7 @@ class PluginIndexClient @Inject constructor(
         allowMirror: Boolean,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
     ): ByteArray = withContext(Dispatchers.IO) {
+        val owner = this
         val expectedSize = asset.size
         if (expectedSize != null && expectedSize !in 1..MAX_PLUGIN_ARCHIVE_BYTES) {
             throw PluginPackageIntegrityException("资产大小非法: $expectedSize")
@@ -198,7 +200,8 @@ class PluginIndexClient @Inject constructor(
             noCache = true,
             expectedSize = expectedSize,
             httpsOnly = url == asset.url,
-            onProgress = onProgress
+            onProgress = onProgress,
+            isActive = { owner.isActive }
         )
         verifyPackageHash(bytes, asset.sha256)
         bytes
@@ -256,7 +259,8 @@ class PluginIndexClient @Inject constructor(
         noCache: Boolean,
         expectedSize: Long? = null,
         httpsOnly: Boolean = false,
-        onProgress: ((downloadedBytes: Long, totalBytes: Long) -> Unit)? = null
+        onProgress: ((downloadedBytes: Long, totalBytes: Long) -> Unit)? = null,
+        isActive: () -> Boolean = { true }
     ): ByteArray {
         if (httpsOnly && !isSecureStoreUrl(url)) throw IOException("插件商店请求必须使用 HTTPS")
         val builder = Request.Builder().url(url).header("User-Agent", "aicode-plugin-index")
@@ -265,7 +269,7 @@ class PluginIndexClient @Inject constructor(
         return client.newCall(builder.build()).readResponseCancellable { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}: ${response.request.url.host}")
             val body = response.body ?: throw IOException("空响应")
-            readStoreBody(body, maxBytes, expectedSize, onProgress)
+            readStoreBody(body, maxBytes, expectedSize, onProgress, isActive)
         }
     }
 
@@ -380,7 +384,8 @@ internal fun readStoreBody(
     body: ResponseBody,
     maxBytes: Long,
     expectedSize: Long?,
-    onProgress: ((downloadedBytes: Long, totalBytes: Long) -> Unit)? = null
+    onProgress: ((downloadedBytes: Long, totalBytes: Long) -> Unit)? = null,
+    isActive: () -> Boolean = { true }
 ): ByteArray {
     val limit = minOf(maxBytes, expectedSize ?: maxBytes)
     val declared = body.contentLength()
@@ -393,6 +398,8 @@ internal fun readStoreBody(
     val buffer = ByteArray(64 * 1024)
     var total = 0L
     while (true) {
+        // 传输阶段（onResponse 之后）不再响应协程取消，这里显式检查，否则「取消下载」只是丢弃结果。
+        if (!isActive()) throw kotlinx.coroutines.CancellationException("下载已取消")
         val read = stream.read(buffer)
         if (read < 0) break
         total += read

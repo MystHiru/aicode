@@ -427,6 +427,8 @@ internal fun PluginStoreDetailSection(
     }
     val startInstall: (PluginStoreItem) -> Unit = { selection ->
         if (requireThirdPartyConfirm && !selection.official) {
+            // 每次都从「未勾选」开始，避免上次取消后残留勾选。
+            thirdPartyAcknowledged = false
             pendingThirdPartyInstall = selection
         } else {
             onInstall(selection) { viewModel.isCurrent(selection) }

@@ -16,9 +16,12 @@ class PluginDownloadProgressTest {
         val body = payload.toResponseBody("application/zip".toMediaType())
         val reports = mutableListOf<Pair<Long, Long>>()
 
-        val bytes = readStoreBody(body, 1_000_000L, payload.size.toLong()) { read, total ->
-            reports += read to total
-        }
+        val bytes = readStoreBody(
+            body,
+            1_000_000L,
+            payload.size.toLong(),
+            onProgress = { read, total -> reports += read to total }
+        )
 
         assertEquals(payload.size, bytes.size)
         assertTrue("应当至少上报一次进度", reports.isNotEmpty())
@@ -38,7 +41,7 @@ class PluginDownloadProgressTest {
         }
         var called = false
 
-        readStoreBody(body, 1_000_000L, null) { _, _ -> called = true }
+        readStoreBody(body, 1_000_000L, null, onProgress = { _, _ -> called = true })
 
         assertTrue("总大小未知时不应上报进度", !called)
     }
