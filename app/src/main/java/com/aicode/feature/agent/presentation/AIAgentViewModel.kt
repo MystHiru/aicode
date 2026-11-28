@@ -760,6 +760,7 @@ class AIAgentViewModel @Inject constructor(
         val workspace: String,
         val profileId: String,
         val backendId: String,
+        val environmentCacheKey: String,
         val isRemote: Boolean,
         val fileWatch: Boolean
     )
@@ -789,6 +790,7 @@ class AIAgentViewModel @Inject constructor(
             workspace = workspace,
             profileId = effectiveProfileId,
             backendId = backend.id,
+            environmentCacheKey = backend.environmentCacheKey(),
             isRemote = backend.capabilities.isRemoteEnvironment,
             fileWatch = backend.capabilities.fileWatch
         ) to FileTreeRoot.Container(
@@ -1430,7 +1432,7 @@ class AIAgentViewModel @Inject constructor(
     ) { id, ext -> id to ext }
         .flatMapLatest { (id, ext) ->
             when {
-                ext != null -> flowOf(ExternalSessionUiMapper.toChatSession(ext))
+                ext != null -> flowOf(ExternalSessionUiMapper.toChatSession(ext, context.getString(R.string.storage_untitled_session)))
                 id == null -> flowOf(null)
                 else -> chatSessionDao.getByIdFlow(id).map { it?.toDomain() }
             }
