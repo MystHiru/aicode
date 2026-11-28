@@ -98,6 +98,7 @@ class ViewImageToolTest {
             openAIApi = mockk(),
             anthropicApi = mockk(),
             geminiApi = mockk(),
+            requestConcurrencyLimiter = mockk(),
             appContext = RuntimeEnvironment.getApplication()
         )
         return tool.executeWithContext(

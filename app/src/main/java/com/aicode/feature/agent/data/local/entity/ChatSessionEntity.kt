@@ -1,5 +1,6 @@
 package com.aicode.feature.agent.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Ignore
 import androidx.room.Index
@@ -32,6 +33,7 @@ data class ChatSessionEntity(
     val goalStartOutputTokens: Int = 0,
     val reasoningEffort: String = ReasoningEffort.MEDIUM.name,
     /** 快模式；迁移 67 加的物理列，实体必须声明，否则迁移后 Room 列集合校验失败。 */
+    @ColumnInfo(defaultValue = "0")
     val fastMode: Boolean = false,
     val providerId: String? = null,
     val model: String? = null,

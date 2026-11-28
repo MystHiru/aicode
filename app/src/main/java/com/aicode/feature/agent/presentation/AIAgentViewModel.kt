@@ -1537,6 +1537,12 @@ class AIAgentViewModel @Inject constructor(
         if (id == null) null else states[id]
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    val requestQueueState: StateFlow<RequestQueueState?> = combine(
+        _currentSessionId, agentRunManager.requestQueueStates
+    ) { id, states ->
+        if (id == null) null else states[id]
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     val keySwitchState: StateFlow<KeySwitchState?> = combine(_currentSessionId, agentRunManager.keySwitchStates) { id, states ->
         if (id == null) null else states[id]
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -2312,7 +2318,9 @@ class AIAgentViewModel @Inject constructor(
                         attachments = event.attachments,
                         inputTokens = event.inputTokens,
                         outputTokens = event.outputTokens,
-                        cachedInputTokens = event.cachedInputTokens
+                        cachedInputTokens = event.cachedInputTokens,
+                        ttfbMillis = event.ttfbMillis,
+                        generationWindowMillis = event.generationWindowMillis
                     )
                     is AgentEvent.ToolCallFinished -> AgentUIMessage(
                         id = "tool_${event.id}",

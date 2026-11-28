@@ -23,6 +23,9 @@ data class AIProviderEntity(
     val keyCooldownMinutes: Int = 5,
     /** 命中即触发多 Key 自动切换的 HTTP 状态码，以逗号分隔持久化；空串表示用默认值。 */
     val keySwitchStatusCodes: String = "",
+    /** 同时进行的 AI 请求上限；0 表示不限制，超出后排队等待。 */
+    @ColumnInfo(defaultValue = "0")
+    val maxConcurrentRequests: Int = 0,
     val baseUrl: String,
     val defaultModel: String,
     /** 可用模型列表，以换行分隔持久化。 */
@@ -33,6 +36,7 @@ data class AIProviderEntity(
     val useFullUrl: Boolean = false,
     val useResponseApi: Boolean = false,
     /** OpenAI Responses WebSocket 开关；迁移 66 加的物理列，实体必须声明。 */
+    @ColumnInfo(defaultValue = "0")
     val useResponseWebSocket: Boolean = false,
     /** Anthropic 显式缓存断点（cache_control）。仅 ANTHROPIC 类型使用，默认开启。 */
     val anthropicCacheBreakpoints: Boolean = true,

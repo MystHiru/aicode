@@ -29,7 +29,8 @@ class ProviderInstanceFactory @Inject constructor(
     private val modelMetadataService: ModelMetadataService,
     private val generalSettingsRepository: GeneralSettingsRepository,
     /** 仅用于判断是否存在生效的 `agent.http.before`：那只处理带 JSON 正文的 POST。用 Lazy 断开依赖环。 */
-    private val pluginHookDispatcher: dagger.Lazy<com.aicode.feature.plugin.runtime.PluginHookDispatcher>
+    private val pluginHookDispatcher: dagger.Lazy<com.aicode.feature.plugin.runtime.PluginHookDispatcher>,
+    private val requestConcurrencyLimiter: ProviderRequestConcurrencyLimiter
 ) {
 
     suspend fun create(config: AIProviderConfig, scopeId: String?): AIProvider {
@@ -85,6 +86,8 @@ class ProviderInstanceFactory @Inject constructor(
                 !pluginHookDispatcher.get().hasHttpHooks()
         }
         provider.providerId = config.id
+        provider.requestConcurrencyLimiter = requestConcurrencyLimiter
+        provider.maxConcurrentRequests = config.maxConcurrentRequests
         provider.logSessionId = scopeId
         provider.customHeaders = config.customHeaders
         val metadata = modelMetadataService.resolve(config.id, config.type, config.effectiveModel)

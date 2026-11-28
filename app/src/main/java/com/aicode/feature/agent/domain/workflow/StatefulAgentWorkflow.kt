@@ -638,6 +638,8 @@ class StatefulAgentWorkflow @Inject constructor(
                         val callKind = "chat"
                         var callError: String? = null
                         var callCompleted = false
+                        // 本次调用的总耗时：优先取流结束时刻，异常路径用调用起点补算。
+                        var callDurationMillis: Int? = null
                         val responseMessageId = UUID.randomUUID().toString()
                         val stream = StreamAccumulator(callStartElapsed, responseMessageId) { send(it) }
 
@@ -653,6 +655,9 @@ class StatefulAgentWorkflow @Inject constructor(
                                 fastMode = currentContext.fastMode
                             )
                                 .collect { stream.onChunk(it) }
+                            // 流正常结束时以 Final 到达时刻为准，更贴近真实生成耗时。
+                            callDurationMillis = stream.durationElapsed?.toInt()
+                                ?: (SystemClock.elapsedRealtime() - callStartElapsed).toInt()
                             // 节流窗口内可能还压着最新累积文本：补发，保证 UI 尾巴拿到完整文本再交接落库。
                             stream.flush()
                             val aiResponse = stream.finalResponse ?: AIResponse(content = stream.text.toString())
@@ -709,7 +714,9 @@ class StatefulAgentWorkflow @Inject constructor(
                                         aiResponse.thinkingBlocksJson ?: "",
                                         attachments = attachments,
                                         messageId = responseMessageId,
-                                        persisted = persisted
+                                        persisted = persisted,
+                                        ttfbMillis = stream.ttfbElapsed?.toInt(),
+                                        generationWindowMillis = stream.generationWindowMillis(callDurationMillis)
                                     )
                                 )
                                 persisted.await()
@@ -724,6 +731,7 @@ class StatefulAgentWorkflow @Inject constructor(
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
+                            callDurationMillis = (SystemClock.elapsedRealtime() - callStartElapsed).toInt()
                             // 签名校验失败：按官方恢复步骤清掉报错位置及其后的 thinking 快照、落库，再重发一次。
                             if (e is ThinkingSignatureInvalidException &&
                                 stream.text.isEmpty() && stream.reasoning.isEmpty()
@@ -781,7 +789,8 @@ class StatefulAgentWorkflow @Inject constructor(
                             actionQueue.addLast(AgentAction.LlmError(errorText))
                             callError = e.message ?: e.javaClass.simpleName
                         } finally {
-                            val durationMillis = (SystemClock.elapsedRealtime() - callStartElapsed).toInt()
+                            val durationMillis = callDurationMillis
+                                ?: (SystemClock.elapsedRealtime() - callStartElapsed).toInt()
                             val usage = stream.finalResponse
                             pluginHookDispatcher.dispatchRequestFinished(
                                 sessionId = hookSessionId,
@@ -1175,6 +1184,9 @@ class StatefulAgentWorkflow @Inject constructor(
 
         var finalResponse: AIResponse? = null
         var ttfbElapsed: Long? = null
+        var durationElapsed: Long? = null
+        // 排队等待时间不计入生成耗时：拿到并发槽位后从这里重新计时。
+        private var requestStartElapsed = callStartElapsed
         var retryAttempts = 0
 
         private var textDirty = false
@@ -1214,9 +1226,15 @@ class StatefulAgentWorkflow @Inject constructor(
                     reset()
                     emit(AgentEvent.KeySwitched(chunk.newIndex, chunk.total))
                 }
+                is AIStreamChunk.RequestQueued -> emit(AgentEvent.RequestQueued(chunk.requestsAhead))
+                is AIStreamChunk.RequestStarted -> {
+                    requestStartElapsed = SystemClock.elapsedRealtime()
+                    emit(AgentEvent.RequestStarted)
+                }
                 is AIStreamChunk.Final -> {
                     // 纯工具调用轮没有文本/思考增量，Final 是首个内容事件，兜底记为 TTFB
                     markTtfb()
+                    durationElapsed = SystemClock.elapsedRealtime() - requestStartElapsed
                     finalResponse = chunk.response
                 }
                 is AIStreamChunk.ToolCallDeclared -> {
@@ -1234,8 +1252,16 @@ class StatefulAgentWorkflow @Inject constructor(
             flushReasoning()
         }
 
+        fun generationWindowMillis(totalDurationMillis: Int?): Int? {
+            val ttfb = ttfbElapsed ?: return null
+            val duration = totalDurationMillis ?: return null
+            return (duration - ttfb.toInt()).takeIf { it > 0 }
+        }
+
         private fun markTtfb() {
-            if (ttfbElapsed == null) ttfbElapsed = SystemClock.elapsedRealtime() - callStartElapsed
+            if (ttfbElapsed == null) {
+                ttfbElapsed = SystemClock.elapsedRealtime() - callStartElapsed
+            }
         }
 
         /** 重试/换 Key 后重放：丢弃已推送内容，避免新旧文本拼接。 */
@@ -1244,6 +1270,8 @@ class StatefulAgentWorkflow @Inject constructor(
             reasoning.setLength(0)
             textDirty = false
             reasoningDirty = false
+            ttfbElapsed = null
+            durationElapsed = null
             lastTextSentAt = 0L
             lastReasoningSentAt = 0L
         }

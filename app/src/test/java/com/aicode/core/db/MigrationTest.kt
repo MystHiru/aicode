@@ -58,7 +58,7 @@ class MigrationTest {
         helper.createDatabase(dbName, AgentDatabase.SCHEMA_VERSION).close()
 
         val db = Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_68_69)
+            .addMigrations(MIGRATION_70_71)
             .addMigrations(*MigrationLoader.loadMigrations(context))
             .build()
         // 打开即触发 Room 的 identity/schema 校验，entity 与迁移产物不符会抛异常
@@ -89,7 +89,7 @@ class MigrationTest {
         }.close()
 
         val db = Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_68_69)
+            .addMigrations(MIGRATION_70_71)
             .addMigrations(*MigrationLoader.loadMigrations(context))
             .build()
         val columns = mutableSetOf<String>()
@@ -113,7 +113,7 @@ class MigrationTest {
         helper.createDatabase(dbName, 58).close()
 
         val db = Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_68_69)
+            .addMigrations(MIGRATION_70_71)
             .addMigrations(*MigrationLoader.loadMigrations(context))
             .build()
         val tables = mutableSetOf<String>()
@@ -135,7 +135,7 @@ class MigrationTest {
     fun migrate_fork_66_preserves_root_grants_and_repairs_skipped_columns() {
         helper.createDatabase(dbName, 65).use { db ->
             val rootGrantMigration = MigrationLoader.loadMigrations(context)
-                .filterIsInstance<FileMigration>().single { it.version == 68 }
+                .filterIsInstance<FileMigration>().single { it.version == 70 }
             FileMigration(66, "66_add_root_grants.sql", rootGrantMigration.sqlStatements).migrate(db)
             db.version = 66
             db.execSQL("INSERT INTO root_grants VALUES ('existing', '/tmp/example', 'READ', 'ALWAYS', 0, 1)")
@@ -158,8 +158,8 @@ class MigrationTest {
     }
 
     @Test
-    fun migrate_69_with_stale_hash_revalidates_and_preserves_data() {
-        helper.createDatabase(dbName, 69).use { db ->
+    fun migrate_70_with_stale_hash_revalidates_and_preserves_data() {
+        helper.createDatabase(dbName, 70).use { db ->
             db.execSQL("UPDATE room_master_table SET identity_hash = 'stale' WHERE id = 42")
             db.execSQL("INSERT INTO root_grants VALUES ('existing', '/tmp/example', 'READ', 'ALWAYS', 0, 1)")
         }
@@ -180,8 +180,8 @@ class MigrationTest {
     }
 
     @Test
-    fun migrate_69_with_incompatible_schema_fails_without_overwriting_hash() {
-        helper.createDatabase(dbName, 69).use { db ->
+    fun migrate_70_with_incompatible_schema_fails_without_overwriting_hash() {
+        helper.createDatabase(dbName, 70).use { db ->
             db.execSQL("UPDATE room_master_table SET identity_hash = 'stale' WHERE id = 42")
             db.execSQL("DROP INDEX index_root_grants_realPath_operation")
         }
@@ -197,7 +197,7 @@ class MigrationTest {
         android.database.sqlite.SQLiteDatabase.openDatabase(
             context.getDatabasePath(dbName).path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY
         ).use { unchanged ->
-            assertEquals(69, unchanged.version)
+            assertEquals(70, unchanged.version)
             unchanged.rawQuery("SELECT identity_hash FROM room_master_table WHERE id = 42", null).use { cursor ->
                 assertTrue(cursor.moveToFirst())
                 assertEquals("stale", cursor.getString(0))
@@ -207,6 +207,6 @@ class MigrationTest {
 
     private fun openMigratedDatabase(): AgentDatabase =
         Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_68_69, *MigrationLoader.loadMigrations(context))
+            .addMigrations(MIGRATION_70_71, *MigrationLoader.loadMigrations(context))
             .build()
 }
