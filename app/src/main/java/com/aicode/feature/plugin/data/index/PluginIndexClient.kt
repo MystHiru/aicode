@@ -182,7 +182,11 @@ class PluginIndexClient @Inject constructor(
         )
     }
 
-    suspend fun download(asset: PluginReleaseAsset, allowMirror: Boolean): ByteArray = withContext(Dispatchers.IO) {
+    suspend fun download(
+        asset: PluginReleaseAsset,
+        allowMirror: Boolean,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
+    ): ByteArray = withContext(Dispatchers.IO) {
         val expectedSize = asset.size
         if (expectedSize != null && expectedSize !in 1..MAX_PLUGIN_ARCHIVE_BYTES) {
             throw PluginPackageIntegrityException("资产大小非法: $expectedSize")
@@ -193,7 +197,8 @@ class PluginIndexClient @Inject constructor(
             MAX_PLUGIN_ARCHIVE_BYTES,
             noCache = true,
             expectedSize = expectedSize,
-            httpsOnly = url == asset.url
+            httpsOnly = url == asset.url,
+            onProgress = onProgress
         )
         verifyPackageHash(bytes, asset.sha256)
         bytes
@@ -250,7 +255,8 @@ class PluginIndexClient @Inject constructor(
         maxBytes: Long,
         noCache: Boolean,
         expectedSize: Long? = null,
-        httpsOnly: Boolean = false
+        httpsOnly: Boolean = false,
+        onProgress: ((downloadedBytes: Long, totalBytes: Long) -> Unit)? = null
     ): ByteArray {
         if (httpsOnly && !isSecureStoreUrl(url)) throw IOException("插件商店请求必须使用 HTTPS")
         val builder = Request.Builder().url(url).header("User-Agent", "aicode-plugin-index")
@@ -259,7 +265,7 @@ class PluginIndexClient @Inject constructor(
         return client.newCall(builder.build()).readResponseCancellable { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}: ${response.request.url.host}")
             val body = response.body ?: throw IOException("空响应")
-            readStoreBody(body, maxBytes, expectedSize)
+            readStoreBody(body, maxBytes, expectedSize, onProgress)
         }
     }
 
@@ -370,7 +376,12 @@ class PluginIndexClient @Inject constructor(
     }
 }
 
-internal fun readStoreBody(body: ResponseBody, maxBytes: Long, expectedSize: Long?): ByteArray {
+internal fun readStoreBody(
+    body: ResponseBody,
+    maxBytes: Long,
+    expectedSize: Long?,
+    onProgress: ((downloadedBytes: Long, totalBytes: Long) -> Unit)? = null
+): ByteArray {
     val limit = minOf(maxBytes, expectedSize ?: maxBytes)
     val declared = body.contentLength()
     if (expectedSize != null && declared >= 0 && declared != expectedSize) {
@@ -390,6 +401,9 @@ internal fun readStoreBody(body: ResponseBody, maxBytes: Long, expectedSize: Lon
             throw IOException("响应超过大小限制")
         }
         output.write(buffer, 0, read)
+        // 进度只在总大小已知时上报，避免给界面一个一直在 0% 的假进度。
+        val totalBytes = expectedSize ?: declared
+        if (onProgress != null && totalBytes > 0) onProgress(total, totalBytes)
     }
     if (expectedSize != null && total != expectedSize) {
         throw PluginPackageIntegrityException("响应大小 $total 与声明 $expectedSize 不一致")

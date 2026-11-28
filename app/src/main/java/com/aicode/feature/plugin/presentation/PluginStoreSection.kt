@@ -27,6 +27,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import com.aicode.core.ui.AppSwitch
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -399,6 +401,8 @@ internal fun PluginStoreDetailSection(
     installed: PluginRecord?,
     onManageInstalled: () -> Unit,
     onInstall: (PluginStoreItem, () -> Boolean) -> Unit,
+    /** 第三方仓库安装前是否要额外确认；由设置页开关控制，默认不拦。 */
+    requireThirdPartyConfirm: Boolean = false,
     viewModel: PluginStoreViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -414,6 +418,20 @@ internal fun PluginStoreDetailSection(
         else "${source.name} (${thirdPartyLabel})"
     }
     val sourceLabel = sourceLabels.firstOrNull() ?: latest.source.name
+    // 只在开关开启且插件来自非官方仓库时才需要确认；官方仓库不受影响。
+    var pendingThirdPartyInstall by remember(latest.plugin.id, latest.plugin.version) {
+        mutableStateOf<PluginStoreItem?>(null)
+    }
+    var thirdPartyAcknowledged by remember(latest.plugin.id, latest.plugin.version) {
+        mutableStateOf(false)
+    }
+    val startInstall: (PluginStoreItem) -> Unit = { selection ->
+        if (requireThirdPartyConfirm && !selection.official) {
+            pendingThirdPartyInstall = selection
+        } else {
+            onInstall(selection) { viewModel.isCurrent(selection) }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -434,7 +452,7 @@ internal fun PluginStoreDetailSection(
         ) {
             if (installed == null || canUpdate) {
                 Button(
-                    onClick = { available?.let { selection -> onInstall(selection) { viewModel.isCurrent(selection) } } },
+                    onClick = { available?.let(startInstall) },
                     enabled = available?.compatible == true,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -533,6 +551,59 @@ internal fun PluginStoreDetailSection(
                 )
             }
         }
+    }
+
+    pendingThirdPartyInstall?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingThirdPartyInstall = null },
+            title = { Text(stringResource(R.string.plugins_third_party_confirm_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    Text(
+                        text = stringResource(
+                            R.string.plugins_third_party_confirm_repo,
+                            target.plugin.repository
+                        ),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = stringResource(R.string.plugins_third_party_confirm_risk),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.plugins_third_party_confirm_ack),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        AppSwitch(
+                            checked = thirdPartyAcknowledged,
+                            onCheckedChange = { thirdPartyAcknowledged = it }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = thirdPartyAcknowledged,
+                    onClick = {
+                        pendingThirdPartyInstall = null
+                        onInstall(target) { viewModel.isCurrent(target) }
+                    }
+                ) {
+                    Text(stringResource(R.string.plugins_third_party_confirm_continue))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingThirdPartyInstall = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
     }
 }
 

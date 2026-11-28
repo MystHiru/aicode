@@ -1163,9 +1163,11 @@ internal fun PluginSettingsSheet(
     indexSourceText: String,
     downloadMirror: String,
     autoUpdatePlugins: Boolean,
+    confirmThirdPartyInstall: Boolean,
     onSetIndexSourceText: (String) -> Unit,
     onSetDownloadMirror: (String) -> Unit,
     onSetAutoUpdatePlugins: (Boolean) -> Unit,
+    onSetConfirmThirdPartyInstall: (Boolean) -> Unit,
     onSetDevMode: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1198,7 +1200,9 @@ internal fun PluginSettingsSheet(
             Spacer(modifier = Modifier.height(Spacing.md))
             PluginUpdateSection(
                 autoUpdatePlugins = autoUpdatePlugins,
-                onSetAutoUpdatePlugins = onSetAutoUpdatePlugins
+                confirmThirdPartyInstall = confirmThirdPartyInstall,
+                onSetAutoUpdatePlugins = onSetAutoUpdatePlugins,
+                onSetConfirmThirdPartyInstall = onSetConfirmThirdPartyInstall
             )
             Spacer(modifier = Modifier.height(Spacing.md))
             PluginDeveloperSection(
@@ -1260,7 +1264,9 @@ private fun PluginIndexSettingsSection(
 @Composable
 private fun PluginUpdateSection(
     autoUpdatePlugins: Boolean,
-    onSetAutoUpdatePlugins: (Boolean) -> Unit
+    confirmThirdPartyInstall: Boolean,
+    onSetAutoUpdatePlugins: (Boolean) -> Unit,
+    onSetConfirmThirdPartyInstall: (Boolean) -> Unit
 ) {
     SettingsGroup {
         Row(
@@ -1282,6 +1288,30 @@ private fun PluginUpdateSection(
                 )
             }
             AppSwitch(checked = autoUpdatePlugins, onCheckedChange = onSetAutoUpdatePlugins)
+        }
+        SettingsDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.lg, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.plugins_confirm_third_party),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.plugins_confirm_third_party_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            AppSwitch(
+                checked = confirmThirdPartyInstall,
+                onCheckedChange = onSetConfirmThirdPartyInstall
+            )
         }
     }
 }

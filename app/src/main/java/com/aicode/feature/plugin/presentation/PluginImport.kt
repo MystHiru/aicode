@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,8 +55,8 @@ internal fun PluginImportHost(viewModel: PluginsViewModel) {
     when (val current = state) {
         PluginImportState.Idle -> Unit
         PluginImportState.Reading -> ProgressDialog(R.string.plugins_reading)
-        PluginImportState.Downloading -> ProgressDialog(
-            R.string.plugins_store_downloading,
+        is PluginImportState.Downloading -> DownloadProgressDialog(
+            progress = current.progress,
             onCancel = viewModel::dismissImport
         )
         is PluginImportState.StoreFailed -> AlertDialog(
@@ -73,6 +74,45 @@ internal fun PluginImportHost(viewModel: PluginsViewModel) {
             onDismiss = viewModel::dismissImport
         )
     }
+}
+
+/** 下载插件包：总大小未知时显示不确定进度，已知时显示百分比。 */
+@Composable
+private fun DownloadProgressDialog(progress: Float?, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = { },
+        title = { Text(stringResource(R.string.plugins_store_downloading)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                if (progress == null) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(
+                        text = stringResource(R.string.plugins_store_download_preparing),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        progress = { progress.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.plugins_store_download_progress,
+                            (progress.coerceIn(0f, 1f) * 100).toInt()
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onCancel) {
+                Text(stringResource(R.string.plugins_store_download_cancel))
+            }
+        }
+    )
 }
 
 @Composable

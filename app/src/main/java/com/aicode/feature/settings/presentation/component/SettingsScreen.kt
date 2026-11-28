@@ -510,6 +510,7 @@ internal fun SettingsScreen(
     val pluginIndexSourceText by pluginsViewModel.indexSourceText.collectAsStateWithLifecycle()
     val pluginDownloadMirror by pluginsViewModel.downloadMirror.collectAsStateWithLifecycle()
     val pluginAutoUpdate by pluginsViewModel.autoUpdatePlugins.collectAsStateWithLifecycle()
+    val pluginConfirmThirdParty by pluginsViewModel.confirmThirdPartyInstall.collectAsStateWithLifecycle()
     var selectedPluginId by remember { mutableStateOf<String?>(null) }
     var pluginDetailReturn by remember { mutableStateOf(SettingsSection.Plugins) }
     var selectedStoreItem by remember { mutableStateOf<PluginStoreItem?>(null) }
@@ -1959,7 +1960,8 @@ internal fun SettingsScreen(
                                 section = SettingsSection.PluginDetail
                             }
                         },
-                        onInstall = pluginsViewModel::installFromStore
+                        onInstall = pluginsViewModel::installFromStore,
+                        requireThirdPartyConfirm = pluginConfirmThirdParty
                     )
                 }
                 SettingsSection.PluginDevDetail -> currentDevProject?.let { project ->
@@ -2316,9 +2318,11 @@ internal fun SettingsScreen(
             indexSourceText = pluginIndexSourceText,
             downloadMirror = pluginDownloadMirror,
             autoUpdatePlugins = pluginAutoUpdate,
+            confirmThirdPartyInstall = pluginConfirmThirdParty,
             onSetIndexSourceText = pluginsViewModel::setIndexSourceText,
             onSetDownloadMirror = pluginsViewModel::setDownloadMirror,
             onSetAutoUpdatePlugins = pluginsViewModel::setAutoUpdatePlugins,
+            onSetConfirmThirdPartyInstall = pluginsViewModel::setConfirmThirdPartyInstall,
             onSetDevMode = pluginsViewModel::setDevMode,
             onDismiss = {
                 pluginsViewModel.savePluginSettings()

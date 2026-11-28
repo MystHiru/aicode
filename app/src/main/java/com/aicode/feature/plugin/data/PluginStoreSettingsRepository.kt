@@ -35,6 +35,13 @@ class PluginStoreSettingsRepository @Inject constructor(
     val autoUpdatePlugins: Flow<Boolean> =
         context.pluginStoreSettingsDataStore.data.map { it[AUTO_UPDATE_KEY] ?: false }
 
+    /**
+     * 安装第三方插件前是否要求阅读风险并确认。默认关闭：安装页已有包内容与来源，
+     * 追加确认对多数人是重复步骤；需要严格把关的用户可以在设置里打开。
+     */
+    val confirmThirdPartyInstall: Flow<Boolean> =
+        context.pluginStoreSettingsDataStore.data.map { it[CONFIRM_THIRD_PARTY_KEY] ?: false }
+
     /** 只接受 http(s) 前缀；空白表示关闭加速，非法输入直接忽略。 */
     suspend fun setDownloadMirror(url: String) {
         val text = url.trim()
@@ -46,6 +53,10 @@ class PluginStoreSettingsRepository @Inject constructor(
         context.pluginStoreSettingsDataStore.edit { it[AUTO_UPDATE_KEY] = enabled }
     }
 
+    suspend fun setConfirmThirdPartyInstall(enabled: Boolean) {
+        context.pluginStoreSettingsDataStore.edit { it[CONFIRM_THIRD_PARTY_KEY] = enabled }
+    }
+
     private fun isValidMirror(url: String): Boolean {
         val uri = runCatching { URI(url) }.getOrNull() ?: return false
         return (uri.scheme == "https" || uri.scheme == "http") && uri.host != null && uri.userInfo == null
@@ -54,5 +65,6 @@ class PluginStoreSettingsRepository @Inject constructor(
     private companion object {
         val KEY = stringPreferencesKey("download_mirror")
         val AUTO_UPDATE_KEY = booleanPreferencesKey("auto_update_plugins")
+        val CONFIRM_THIRD_PARTY_KEY = booleanPreferencesKey("confirm_third_party_install")
     }
 }

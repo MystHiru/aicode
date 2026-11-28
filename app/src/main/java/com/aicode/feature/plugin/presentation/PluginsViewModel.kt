@@ -91,7 +91,8 @@ sealed interface PluginImportState {
 
     data object Reading : PluginImportState
 
-    data object Downloading : PluginImportState
+    /** 正在下载插件包；[progress] 为 0..1，null 表示总大小未知（服务器未给 Content-Length）。 */
+    data class Downloading(val progress: Float? = null) : PluginImportState
 
     data class StoreFailed(val error: PluginStoreError) : PluginImportState
 
@@ -238,6 +239,10 @@ class PluginsViewModel @Inject constructor(
     private val _autoUpdatePlugins = MutableStateFlow(false)
     val autoUpdatePlugins: StateFlow<Boolean> = _autoUpdatePlugins.asStateFlow()
 
+    /** 第三方插件安装前是否需要额外确认；默认关闭，由设置页控制。 */
+    private val _confirmThirdPartyInstall = MutableStateFlow(false)
+    val confirmThirdPartyInstall: StateFlow<Boolean> = _confirmThirdPartyInstall.asStateFlow()
+
     private var indexSourceSaveJob: Job? = null
     private var downloadMirrorSaveJob: Job? = null
     private val autoUpdateAttempted = mutableSetOf<String>()
@@ -283,6 +288,9 @@ class PluginsViewModel @Inject constructor(
         }
         viewModelScope.launch {
             storeSettingsRepository.autoUpdatePlugins.collect { _autoUpdatePlugins.value = it }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            storeSettingsRepository.confirmThirdPartyInstall.collect { _confirmThirdPartyInstall.value = it }
         }
     }
 
@@ -408,11 +416,21 @@ class PluginsViewModel @Inject constructor(
         val installed = manager.plugins.value.firstOrNull { it.id == item.plugin.id }?.record
         val wasInstalled = installed != null
         if ((autoIfSafe || wasInstalled) && !item.canUpdate(installed)) return
-        if (!_importState.compareAndSet(PluginImportState.Idle, PluginImportState.Downloading)) return
+        if (!_importState.compareAndSet(PluginImportState.Idle, PluginImportState.Downloading())) return
         storeDownloadJob = viewModelScope.launch {
             try {
                 val asset = indexClient.resolvePackage(item.plugin)
-                val bytes = indexClient.download(asset, allowMirror = !item.official)
+                // 回调在 IO 线程，_importState 是线程安全的 state flow，直接写入即可。
+                var lastReported = -1
+                val bytes = indexClient.download(asset, allowMirror = !item.official) { read, total ->
+                    if (total <= 0) return@download
+                    val percent = ((read * 100) / total).toInt().coerceIn(0, 100)
+                    // 百分比不变就不刷新，避免每 64KB 都触发一次重组。
+                    if (percent != lastReported) {
+                        lastReported = percent
+                        _importState.value = PluginImportState.Downloading(percent / 100f)
+                    }
+                }
                 val current = manager.plugins.value.firstOrNull { it.id == item.plugin.id }?.record
                 if (!isListingCurrent() || wasInstalled != (current != null) ||
                     (current != null && !item.canUpdate(current))
@@ -474,7 +492,7 @@ class PluginsViewModel @Inject constructor(
     fun dismissImport() {
         val state = _importState.value
         if (state == PluginImportState.Reading || (state is PluginImportState.Preview && state.installing)) return
-        if (state == PluginImportState.Downloading) {
+        if (state is PluginImportState.Downloading) {
             storeDownloadJob?.cancel()
             storeDownloadJob = null
         }
@@ -509,6 +527,13 @@ class PluginsViewModel @Inject constructor(
         downloadMirrorSaveJob = viewModelScope.launch(Dispatchers.IO) {
             delay(SETTINGS_SAVE_DEBOUNCE_MS)
             storeSettingsRepository.setDownloadMirror(text)
+        }
+    }
+
+    fun setConfirmThirdPartyInstall(enabled: Boolean) {
+        _confirmThirdPartyInstall.value = enabled
+        viewModelScope.launch(Dispatchers.IO) {
+            storeSettingsRepository.setConfirmThirdPartyInstall(enabled)
         }
     }
 
