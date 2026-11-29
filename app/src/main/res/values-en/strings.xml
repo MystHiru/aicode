@@ -2310,6 +2310,8 @@
     <string name="plugins_store_source_third_party">third-party</string>
     <string name="plugins_store_badge_unofficial">Unofficial</string>
     <string name="plugins_store_badge_official">Official</string>
+    <string name="plugins_store_source_all">All</string>
+    <string name="plugins_store_group_count">%1$d plugin(s)</string>
     <string name="plugins_store_sources_label">Third-party sources</string>
     <string name="plugins_store_sources_hint">One URL per line. Custom sources appear after the built-in AiCode and Vanta indexes.</string>
     <string name="plugins_store_mirror_label">Download mirror</string>

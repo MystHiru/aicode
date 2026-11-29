@@ -3,6 +3,7 @@ package com.aicode.feature.plugin.presentation
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aicode.R
+import com.aicode.feature.plugin.data.index.PluginIndexSource
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.semanticColors
@@ -100,6 +102,7 @@ internal fun PluginStoreSection(
     val context = LocalContext.current
     val languageTag = currentLanguageTag()
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedSourceId by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(viewModel) {
         viewModel.refreshResult.collect { failed ->
@@ -112,9 +115,10 @@ internal fun PluginStoreSection(
         }
     }
 
-    val filteredItems = remember(state.items, searchQuery, languageTag) {
+    // 按索引来源分组：官方、Vanta、自定义来源各自成组，同一插件在不同来源分别出现。
+    val sourceGroups = remember(state.items, state.sources, searchQuery, languageTag, selectedSourceId) {
         val query = searchQuery.trim().lowercase()
-        if (query.isEmpty()) {
+        val filtered = if (query.isEmpty()) {
             state.items
         } else {
             state.items.filter { item ->
@@ -125,6 +129,10 @@ internal fun PluginStoreSection(
                     item.plugin.description.resolve(languageTag).lowercase().contains(query)
             }
         }
+        val bySource = filtered.groupBy { it.source.id }
+        state.sources.mapNotNull { source ->
+            bySource[source.id]?.takeIf { it.isNotEmpty() }?.let { source to it }
+        }.filter { selectedSourceId == null || it.first.id == selectedSourceId }
     }
     val indexError = state.error
     val failedSources = remember(state.sources, state.failedSourceIds) {
@@ -204,24 +212,38 @@ internal fun PluginStoreSection(
                             )
                         }
                     }
-                    if (filteredItems.isEmpty()) {
+                    if (state.sources.size > 1) {
+                        item(key = "source-filter", contentType = "source-filter") {
+                            StoreSourceFilterRow(
+                                sources = state.sources,
+                                selectedId = selectedSourceId,
+                                onSelect = { selectedSourceId = it }
+                            )
+                        }
+                    }
+                    if (sourceGroups.isEmpty()) {
                         item(key = "search-empty", contentType = "empty") {
                             PluginSearchEmptyState()
                         }
                     } else {
-                        itemsIndexed(
-                            items = filteredItems,
-                            key = { _, item -> "${item.source.id}:${item.plugin.id}" },
-                            contentType = { _, _ -> "store-row" }
-                        ) { index, item ->
-                            LazyGroupItem(index = index, lastIndex = filteredItems.lastIndex) {
-                                StorePluginRow(
-                                    item = item,
-                                    languageTag = languageTag,
-                                    viewModel = viewModel,
-                                    refreshVersion = state.logoRefreshVersion,
-                                    onClick = { onOpenDetail(item) }
-                                )
+                        sourceGroups.forEach { (source, groupItems) ->
+                            item(key = "group-${source.id}", contentType = "group-header") {
+                                StoreSourceHeader(source = source, count = groupItems.size)
+                            }
+                            itemsIndexed(
+                                items = groupItems,
+                                key = { _, item -> "${item.source.id}:${item.plugin.id}" },
+                                contentType = { _, _ -> "store-row" }
+                            ) { index, item ->
+                                LazyGroupItem(index = index, lastIndex = groupItems.lastIndex) {
+                                    StorePluginRow(
+                                        item = item,
+                                        languageTag = languageTag,
+                                        viewModel = viewModel,
+                                        refreshVersion = state.logoRefreshVersion,
+                                        onClick = { onOpenDetail(item) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -239,6 +261,15 @@ private fun pluginVersionText(version: String?): String =
  * 一行合并多个索引时，把所有来源都标出来（实例：同一插件同时上架官方与 Vanta）。
  * 官方插件不重复标「官方」，避免每行都拖着尾巴；非官方来源逐个列。
  */
+/**
+ * 行内信任提示：来源已由分组头标明，行内只在「官方索引里挂了第三方仓库」时提示一次，
+ * 避免每行都重复来源名。
+ */
+@Composable
+private fun storeTrustBadges(item: PluginStoreItem): List<String> = buildList {
+    if (item.source.official && !item.official) add(stringResource(R.string.plugins_store_badge_unofficial))
+}
+
 @Composable
 private fun storeSourceBadges(item: PluginStoreItem, languageTag: String): List<String> = buildList {
     val sources = item.allSources
@@ -298,6 +329,103 @@ private fun StorePluginLogo(
     }
 }
 
+/** 来源切换：默认「全部」按来源分段，「单个来源」只看一个索引。 */
+@Composable
+private fun StoreSourceFilterRow(
+    sources: List<PluginIndexSource>,
+    selectedId: String?,
+    onSelect: (String?) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(vertical = Spacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+    ) {
+        StoreSourceChip(
+            label = stringResource(R.string.plugins_store_source_all),
+            selected = selectedId == null,
+            onClick = { onSelect(null) }
+        )
+        sources.forEach { source ->
+            StoreSourceChip(
+                label = if (source.id == PluginIndexDefaults.VANTA_ID) "Vanta" else source.name,
+                selected = selectedId == source.id,
+                onClick = { onSelect(source.id) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun StoreSourceChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(Radius.pill),
+        color = if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.semanticColors.cardSurface
+        }
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.padding(horizontal = Spacing.sm, vertical = 6.dp)
+        )
+    }
+}
+
+/** 来源分组头：一个索引一段，避免不同来源的同名插件混在一起。 */
+@Composable
+private fun StoreSourceHeader(
+    source: PluginIndexSource,
+    count: Int
+) {
+    val label = if (source.id == PluginIndexDefaults.VANTA_ID) "Vanta" else source.name
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = Spacing.xs, end = Spacing.xs, top = Spacing.md, bottom = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        val official = source.official
+        McpPill(
+            text = stringResource(
+                if (official) R.string.plugins_store_badge_official else R.string.plugins_store_source_third_party
+            ),
+            textColor = if (official) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                MaterialTheme.semanticColors.onWarningContainer
+            },
+            backgroundColor = if (official) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                MaterialTheme.semanticColors.warningContainer
+            }
+        )
+        Spacer(modifier = Modifier.weight(1f))
+        Text(
+            text = stringResource(R.string.plugins_store_group_count, count),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
 /** 商店列表与已安装列表同版式：图标 + 名称 + 描述；商店不需要开关，点击进入独立详情页。 */
 @Composable
 private fun StorePluginRow(
@@ -347,7 +475,7 @@ private fun StorePluginRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                val badges = storeSourceBadges(item, languageTag)
+                val badges = storeTrustBadges(item)
                 badges.forEach { badge ->
                     Spacer(modifier = Modifier.width(6.dp))
                     McpPill(

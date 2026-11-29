@@ -21,57 +21,60 @@ class PluginStoreCatalogTest {
     private val custom = entry(PluginIndexSource("custom", "Custom", "https://example.com/index.json"), "9.0.0")
 
     @Test
-    fun newInstallsUseSourcePriorityBeforeVersion() {
+    fun eachSourceKeepsItsOwnRow() {
         val state = PluginStoreUiState().withCatalog(listOf(official, vanta, custom), emptyMap())
-        val merged = state.items.single()
-        // 存盘与安装以优先级最高的官方来源为准，其余来源作为标签合并展示
-        assertEquals(official.source.id, merged.source.id)
-        assertEquals(official.plugin, merged.plugin)
+        // 不再跨来源合并：同一插件在三个索引上架就是三行，各自保留自己的版本与来源
+        assertEquals(listOf("2.0.0", "3.0.0", "9.0.0"), state.items.map { it.plugin.version })
+        assertEquals(
+            listOf(official.source.id, vanta.source.id, custom.source.id),
+            state.items.map { it.source.id }
+        )
         assertTrue(state.updatesByPluginId.isEmpty())
     }
 
     @Test
-    fun duplicatePluginAcrossSourcesMergesIntoOneRowKeepingAllSources() {
+    fun duplicatePluginAcrossSourcesIsNotMerged() {
         val state = PluginStoreUiState().withCatalog(listOf(official, vanta, custom), emptyMap())
-        val merged = state.items.single()
-        // 合并而不是隐去：主条目录用优先级最高的来源，其余来源作为标签列出
-        assertEquals(official.source.id, merged.source.id)
-        assertEquals(
-            listOf(vanta.source.id, custom.source.id),
-            merged.alsoInSources.map { it.id }
-        )
-        assertEquals(3, merged.allSources.size)
-        assertTrue(merged.official)
+        assertEquals(3, state.items.size)
+        state.items.forEach { item ->
+            assertTrue(item.alsoInSources.isEmpty())
+            assertEquals(1, item.allSources.size)
+            assertEquals(item.source.id, item.allSources.single().id)
+        }
     }
 
     @Test
-    fun mergedDuplicateKeepsTheInstalledSourceForUpdates() {
-        // 已从 Vanta 安装时，合并后的条目仍以 Vanta 为主来源，更新才能落到原渠道
+    fun onlyInstalledSourceRowOffersUpdate() {
+        // 已从 Vanta 安装：Vanta 那行可更新，官方那行虽版本更高但不是原渠道，不提供更新
         val state = catalog(listOf(official, vanta), record(vanta))
-        val merged = state.items.single()
-        assertEquals(vanta.source.id, merged.source.id)
-        assertEquals(listOf(official.source.id), merged.alsoInSources.map { it.id })
-        assertTrue(merged.updateAvailable)
-        assertEquals(merged, state.updatesByPluginId.getValue(merged.plugin.id))
+        assertEquals(2, state.items.size)
+        val vantaRow = state.items.single { it.source.id == vanta.source.id }
+        val officialRow = state.items.single { it.source.id == official.source.id }
+        assertTrue(vantaRow.updateAvailable)
+        assertFalse(officialRow.updateAvailable)
+        assertEquals(vantaRow, state.updatesByPluginId.getValue(vantaRow.plugin.id))
     }
 
     @Test
-    fun installedDuplicateUsesOriginalIndexInsteadOfHigherPriorityIndex() {
+    fun installedSourceRowIsTheUpdateCandidate() {
         for (source in listOf(official, vanta, custom)) {
             val state = catalog(listOf(official, vanta, custom), record(source))
-            val listing = checkNotNull(state.currentListing(source))
-            assertEquals(source.source.id, state.items.single().source.id)
-            assertEquals(listing, state.updatesByPluginId.getValue(source.plugin.id))
-            assertEquals(source.plugin.version, listing.plugin.version)
+            assertEquals(3, state.items.size)
+            val candidate = state.items.single { it.updateAvailable }
+            assertEquals(source.source.id, candidate.source.id)
+            assertEquals(candidate, state.updatesByPluginId.getValue(source.plugin.id))
+            assertEquals(source.plugin.version, checkNotNull(state.currentListing(source)).plugin.version)
         }
     }
 
     @Test
     fun losingOriginalIndexCannotEnableCrossSourceUpdate() {
         val state = catalog(listOf(vanta, custom), record(official))
-        assertEquals(PluginIndexDefaults.VANTA_ID, state.items.single().source.id)
-        assertEquals("1.0.0", state.items.single().installedVersion)
-        assertFalse(state.items.single().updateAvailable)
+        assertEquals(2, state.items.size)
+        state.items.forEach { item ->
+            assertEquals("1.0.0", item.installedVersion)
+            assertFalse(item.updateAvailable)
+        }
         assertTrue(state.updatesByPluginId.isEmpty())
         assertNull(state.currentListing(official))
     }

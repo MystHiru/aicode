@@ -262,14 +262,13 @@ internal fun PluginStoreUiState.withCatalog(
     candidates: List<PluginStoreItem>,
     records: Map<String, PluginRecord>
 ): PluginStoreUiState {
-    val visible = candidates.groupBy { it.plugin.id }.map { (id, entries) ->
-        val installed = records[id]
-        // 已安装的优先显示原来源；未安装按传入顺序（官方 → Vanta → 自定义）。
-        val primary = entries.firstOrNull { it.matchesInstalledSource(installed) } ?: entries.first()
-        primary.copy(
+    // 同一插件在不同索引上架时各自成条：商店按来源分组展示，不再跨来源合并。
+    // 更新判定仍要求来源与仓库都对得上已安装记录，因此只有原渠道那条会亮起更新。
+    val visible = candidates.map { item ->
+        val installed = records[item.plugin.id]
+        item.copy(
             installedVersion = installed?.version,
-            updateAvailable = primary.canUpdate(installed),
-            alsoInSources = entries.map { it.source }.filter { it.id != primary.source.id }
+            updateAvailable = item.canUpdate(installed)
         )
     }
     return copy(
