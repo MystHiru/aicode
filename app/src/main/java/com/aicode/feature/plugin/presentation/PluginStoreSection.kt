@@ -115,8 +115,12 @@ internal fun PluginStoreSection(
         }
     }
 
+    // 来源被删除或本轮无条目时自动退回「全部」，避免停在一个空列表上。
+    val effectiveSourceId = remember(state.sources, selectedSourceId) {
+        selectedSourceId?.takeIf { id -> state.sources.any { it.id == id } }
+    }
     // 按索引来源分组：官方、Vanta、自定义来源各自成组，同一插件在不同来源分别出现。
-    val sourceGroups = remember(state.items, state.sources, searchQuery, languageTag, selectedSourceId) {
+    val sourceGroups = remember(state.items, state.sources, searchQuery, languageTag, effectiveSourceId) {
         val query = searchQuery.trim().lowercase()
         val filtered = if (query.isEmpty()) {
             state.items
@@ -132,7 +136,7 @@ internal fun PluginStoreSection(
         val bySource = filtered.groupBy { it.source.id }
         state.sources.mapNotNull { source ->
             bySource[source.id]?.takeIf { it.isNotEmpty() }?.let { source to it }
-        }.filter { selectedSourceId == null || it.first.id == selectedSourceId }
+        }.filter { effectiveSourceId == null || it.first.id == effectiveSourceId }
     }
     val indexError = state.error
     val failedSources = remember(state.sources, state.failedSourceIds) {
@@ -216,7 +220,7 @@ internal fun PluginStoreSection(
                         item(key = "source-filter", contentType = "source-filter") {
                             StoreSourceFilterRow(
                                 sources = state.sources,
-                                selectedId = selectedSourceId,
+                                selectedId = effectiveSourceId,
                                 onSelect = { selectedSourceId = it }
                             )
                         }

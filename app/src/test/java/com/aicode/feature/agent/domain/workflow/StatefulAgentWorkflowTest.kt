@@ -94,7 +94,7 @@ class StatefulAgentWorkflowTest {
         coEvery { compactionSettings.getCompactionProviderId() } returns ""
         coEvery { metadata.resolve(any(), any(), any()) } returns ModelMetadata(id = "model", contextTokens = 128_000)
         coEvery {
-            compactor.compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), any(), any())
+            compactor.compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
         } answers { CompactionResult(firstArg(), compacted = false) }
     }
 
@@ -138,7 +138,7 @@ class StatefulAgentWorkflowTest {
         coEvery { hooks.executeDelegatedTool(any(), any(), any(), any(), any(), any()) } returns
             com.aicode.feature.agent.domain.tool.ToolResult.Error("remote failed", "REMOTE_FAILED")
         every { outputStore.process(any(), any(), any()) } answers { thirdArg() }
-        every { provider.completeStream(any(), any(), any(), any()) } returnsMany listOf(
+        every { provider.completeStream(any(), any(), any(), any(), any()) } returnsMany listOf(
             flowOf(AIStreamChunk.Final(AIResponse("", toolCalls = listOf(ToolCall("call", "writeFile", emptyMap()))))),
             flowOf(AIStreamChunk.Final(AIResponse("done")))
         )
@@ -204,7 +204,7 @@ class StatefulAgentWorkflowTest {
             permissionMode = com.aicode.feature.agent.domain.model.AgentMode.BUILD,
             persistence = persistence
         )
-        every { provider.completeStream(any(), any(), any(), any()) } returns flow {
+        every { provider.completeStream(any(), any(), any(), any(), any()) } returns flow {
             emit(AIStreamChunk.Retrying(1, 3, RetryErrorInfo(RetryErrorKind.UNKNOWN)))
             now = 1_042L
             emit(AIStreamChunk.Final(AIResponse(
@@ -228,7 +228,7 @@ class StatefulAgentWorkflowTest {
 
     @Test
     fun retryAndKeySwitchKeepResponseIdWhileResettingAccumulatedContent() = runTest {
-        every { provider.completeStream(any(), any(), any(), any()) } returns flowOf(
+        every { provider.completeStream(any(), any(), any(), any(), any()) } returns flowOf(
             AIStreamChunk.ReasoningDelta("old thinking"),
             AIStreamChunk.TextDelta("old text"),
             AIStreamChunk.Retrying(1, 3, RetryErrorInfo(RetryErrorKind.UNKNOWN)),
@@ -257,7 +257,7 @@ class StatefulAgentWorkflowTest {
 
     @Test
     fun interruptedResponsePersistsPartialTextAndReasoningWithStreamId() = runTest {
-        every { provider.completeStream(any(), any(), any(), any()) } returns flow {
+        every { provider.completeStream(any(), any(), any(), any(), any()) } returns flow {
             emit(AIStreamChunk.ReasoningDelta("partial thinking"))
             emit(AIStreamChunk.TextDelta("partial text"))
             throw IllegalStateException("connection lost")
@@ -371,7 +371,7 @@ class StatefulAgentWorkflowTest {
     fun interruptedResponseUsesDirtyWindowTextAndReasoningForPartialPersistence() = runTest {
         var now = 1_000L
         every { SystemClock.elapsedRealtime() } answers { now }
-        every { provider.completeStream(any(), any(), any(), any()) } returns flow {
+        every { provider.completeStream(any(), any(), any(), any(), any()) } returns flow {
             emit(AIStreamChunk.ReasoningDelta("partial thinking"))
             emit(AIStreamChunk.TextDelta("partial text"))
             now++
@@ -389,7 +389,7 @@ class StatefulAgentWorkflowTest {
 
     @Test
     fun interruptedReasoningOnlyResponsePersistsWithStreamId() = runTest {
-        every { provider.completeStream(any(), any(), any(), any()) } returns flow {
+        every { provider.completeStream(any(), any(), any(), any(), any()) } returns flow {
             emit(AIStreamChunk.ReasoningDelta("partial thinking"))
             throw IllegalStateException("connection lost")
         }

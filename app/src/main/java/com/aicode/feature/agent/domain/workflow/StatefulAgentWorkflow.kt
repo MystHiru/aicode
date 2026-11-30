@@ -832,7 +832,13 @@ class StatefulAgentWorkflow @Inject constructor(
                                             },
                                             errorMessage = callError,
                                             stopReason = usage?.stopReason,
-                                            createdAt = callStartWall
+                                            createdAt = callStartWall,
+                                            cacheCreationTokens = usage?.cacheCreationTokens ?: 0,
+                                            reasoningEffort = currentContext.reasoningEffort,
+                                            reasoningWire = reasoningPlan.wireSummary(),
+                                            reasoningClampedFrom = reasoningPlan.clampedFrom(currentContext.reasoningEffort),
+                                            ttfbMillis = stream.ttfbElapsed?.toInt(),
+                                            retryCount = stream.retryAttempts
                                         )
                                     )
                                 } else llmCallRecordDao.insert(
@@ -1260,7 +1266,8 @@ class StatefulAgentWorkflow @Inject constructor(
 
         private fun markTtfb() {
             if (ttfbElapsed == null) {
-                ttfbElapsed = SystemClock.elapsedRealtime() - callStartElapsed
+                // 从拿到并发槽位开始算，排队时间不计入首字延迟。
+                ttfbElapsed = SystemClock.elapsedRealtime() - requestStartElapsed
             }
         }
 
@@ -1272,6 +1279,8 @@ class StatefulAgentWorkflow @Inject constructor(
             reasoningDirty = false
             ttfbElapsed = null
             durationElapsed = null
+            // 换 Key/重试后重新计时：否则第二轮会把上一轮的时间也算进来。
+            requestStartElapsed = SystemClock.elapsedRealtime()
             lastTextSentAt = 0L
             lastReasoningSentAt = 0L
         }
