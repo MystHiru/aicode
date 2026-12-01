@@ -4,44 +4,50 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * 70 → 71：把历史上被跳过或跨分支错位的列补齐。
+ * 70 → 71：把历史上被跳过或跨分支错位的列补齐，并统一带默认值列的默认值。
  *
  * 本分支曾把自己的 `68_add_root_grants.sql` 后移到 70，把上游 68（message 生成耗时）
  * 与 69（供应商并发上限）填进空出的编号。不同发布线的数据库停在不同的版本：
  *
  * - 早期 fork 的 66 号库跳过了 `ai_providers.useResponseWebSocket`；
  * - 部分 68 号库缺 `chat_sessions.fastMode`；
- * - 升级到本版的旧库（停在 70）没有上游 68/69 新增的三列。
+ * - 升级到本版的旧库（停在 70）没有上游 68/69 新增的三列；
+ * - 从其他分支（含第三方 fork）复用同一数据库的库，列虽然存在，但建表时没写 DEFAULT，
+ *   而实体声明了 `@ColumnInfo(defaultValue = "0")`，Room 校验会因默认值不一致拒绝启动。
  *
- * SQLite 没有 `ADD COLUMN IF NOT EXISTS`，这里按列是否存在条件补列，重复执行安全。
- * Room 要在整条迁移链完成后才校验列集合，所以放在最后一条边上统一补齐。
+ * 前三种用 `ADD COLUMN` 补；最后一种 SQLite 不支持改列默认值，只能重建表把定义改写一致，
+ * 数据按列名原样搬过去。整条迁移包在事务里，任一步失败整体回滚，不留半迁移状态。
  */
 val MIGRATION_70_71 = object : Migration(70, 71) {
     override fun migrate(db: SupportSQLiteDatabase) {
-        db.addColumnIfMissing(
-            table = "ai_providers",
-            column = "useResponseWebSocket",
-            ddl = "INTEGER NOT NULL DEFAULT 0"
-        )
-        db.addColumnIfMissing(
-            table = "ai_providers",
-            column = "maxConcurrentRequests",
-            ddl = "INTEGER NOT NULL DEFAULT 0"
-        )
-        db.addColumnIfMissing(
-            table = "chat_sessions",
-            column = "fastMode",
-            ddl = "INTEGER NOT NULL DEFAULT 0"
-        )
-        db.addColumnIfMissing(table = "agent_messages", column = "ttfbMillis", ddl = "INTEGER")
-        db.addColumnIfMissing(
-            table = "agent_messages",
-            column = "generationWindowMillis",
-            ddl = "INTEGER"
-        )
-
         db.beginTransaction()
         try {
+            db.addColumnIfMissing(
+                table = "ai_providers",
+                column = "useResponseWebSocket",
+                ddl = "INTEGER NOT NULL DEFAULT 0"
+            )
+            db.addColumnIfMissing(
+                table = "ai_providers",
+                column = "maxConcurrentRequests",
+                ddl = "INTEGER NOT NULL DEFAULT 0"
+            )
+            db.addColumnIfMissing(
+                table = "chat_sessions",
+                column = "fastMode",
+                ddl = "INTEGER NOT NULL DEFAULT 0"
+            )
+            db.addColumnIfMissing(table = "agent_messages", column = "ttfbMillis", ddl = "INTEGER")
+            db.addColumnIfMissing(
+                table = "agent_messages",
+                column = "generationWindowMillis",
+                ddl = "INTEGER"
+            )
+
+            db.ensureColumnDefault(table = "chat_sessions", column = "fastMode", defaultLiteral = "0")
+            db.ensureColumnDefault(table = "ai_providers", column = "useResponseWebSocket", defaultLiteral = "0")
+            db.ensureColumnDefault(table = "ai_providers", column = "maxConcurrentRequests", defaultLiteral = "0")
+
             db.execSQL(
                 "CREATE TABLE IF NOT EXISTS migration_history (" +
                     "version INTEGER PRIMARY KEY, " +
@@ -71,4 +77,62 @@ private fun SupportSQLiteDatabase.hasColumn(table: String, column: String): Bool
         if (nameIndex < 0) return@use false
         generateSequence { if (cursor.moveToNext()) cursor.getString(nameIndex) else null }
             .any { it == column }
+    }
+
+/**
+ * 列已存在但没有默认值时重建表，把定义改写成带默认值。
+ *
+ * 列缺失或默认值已存在时直接返回，保证迁移可重复执行。索引在重建后按原样恢复。
+ */
+private fun SupportSQLiteDatabase.ensureColumnDefault(
+    table: String,
+    column: String,
+    defaultLiteral: String
+) {
+    if (!hasColumn(table, column)) return
+    if (columnDefault(table, column) != null) return
+
+    val tableSql = query(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+        arrayOf(table)
+    ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } ?: return
+
+    // 列定义形如 `fastMode` INTEGER NOT NULL；只在类型声明后补 DEFAULT，避免误改其他列。
+    val columnPattern = Regex(
+        "(`" + Regex.escape(column) + "`\\s+[A-Za-z]+(?:\\s+NOT\\s+NULL)?)",
+        RegexOption.IGNORE_CASE
+    )
+    val match = columnPattern.find(tableSql) ?: return
+    val patchedSql = tableSql.replaceRange(match.range, "${match.value} DEFAULT $defaultLiteral")
+
+    val tmp = "${table}__migration_tmp"
+    val tmpSql = patchedSql.replaceFirst(
+        Regex("CREATE\\s+TABLE\\s+(IF\\s+NOT\\s+EXISTS\\s+)?`?" + Regex.escape(table) + "`?", RegexOption.IGNORE_CASE),
+        "CREATE TABLE `$tmp`"
+    )
+    val columns = columnNames(table).joinToString(", ") { "`$it`" }
+    val indexSql = query(
+        "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",
+        arrayOf(table)
+    ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+
+    execSQL("DROP TABLE IF EXISTS `$tmp`")
+    execSQL(tmpSql)
+    execSQL("INSERT INTO `$tmp` ($columns) SELECT $columns FROM `$table`")
+    execSQL("DROP TABLE `$table`")
+    execSQL("ALTER TABLE `$tmp` RENAME TO `$table`")
+    indexSql.forEach(::execSQL)
+}
+
+private fun SupportSQLiteDatabase.columnDefault(table: String, column: String): String? =
+    query("SELECT dflt_value FROM pragma_table_info('$table') WHERE name = '$column'").use { cursor ->
+        if (!cursor.moveToFirst()) return@use null
+        cursor.getString(0)
+    }
+
+private fun SupportSQLiteDatabase.columnNames(table: String): List<String> =
+    query("PRAGMA table_info(`$table`)").use { cursor ->
+        val nameIndex = cursor.getColumnIndex("name")
+        if (nameIndex < 0) return@use emptyList()
+        buildList { while (cursor.moveToNext()) add(cursor.getString(nameIndex)) }
     }
