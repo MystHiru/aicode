@@ -65,6 +65,7 @@ import com.aicode.feature.agent.domain.provider.wireSummary
 import com.aicode.feature.plugin.runtime.PluginProviderIds
 import com.aicode.feature.settings.domain.model.ProviderType
 import com.aicode.feature.settings.domain.model.ModelContextPolicy
+import com.aicode.feature.settings.domain.model.ModelMetadata
 import com.aicode.feature.settings.domain.repository.AIProviderRepository
 import com.aicode.feature.workspace.domain.FileAccessProvider
 import kotlinx.coroutines.CancellationException
@@ -539,9 +540,6 @@ class StatefulAgentWorkflow @Inject constructor(
         // 思考能力随模型走：每次请求刷新，切模型后档位集合立即变化（resolver 用它判断能否关闭与降级目标）。
         aiProvider.reasoningCapability = metadata.toReasoningCapability()
         val inputBudget = ModelContextPolicy.effectiveInputBudget(metadata)
-        if (aiProvider is AnthropicAdapter) {
-            aiProvider.maxOutputTokens = ModelContextPolicy.outputReserveTokens(metadata)
-        }
         val lastAssistantIndex = currentContext.history.indexOfLast { it is AgentMessage.AssistantMessage && it.inputTokens > 0 }
         var baselineEstimate = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             ContextTokenEstimator.estimate(systemPrompt,
@@ -647,14 +645,31 @@ class StatefulAgentWorkflow @Inject constructor(
                             // 发送前按实际模型的视觉能力处理图片（同 execute 路径）。
                             val supportsVision = activeModelSupportsVision(currentContext)
                             val messagesToSend = sanitizeImagesForModel(compactedMessages, supportsVision)
-                            providerInUse.completeStream(
-                                systemPrompt = systemPrompt,
-                                messages = messagesToSend,
-                                tools = currentTools,
-                                reasoningEffort = currentContext.reasoningEffort,
-                                fastMode = currentContext.fastMode
-                            )
-                                .collect { stream.onChunk(it) }
+                            val modelOutputLimit = providerInUse.maxOutputTokens
+                            if (providerInUse is AnthropicAdapter) {
+                                // 部分 Messages 端点会在生成前校验输入与 max_tokens 的总和。
+                                val contextWindow = metadata.contextTokens.takeIf { it > 0 }
+                                    ?: ModelContextPolicy.DEFAULT_CONTEXT_TOKENS
+                                val outputLimit = modelOutputLimit?.takeIf { it > 0 }
+                                    ?: ModelContextPolicy.outputReserveTokens(metadata)
+                                providerInUse.maxOutputTokens =
+                                    outputLimit.coerceAtMost(contextWindow - predictedInput)
+                            }
+                            try {
+                                providerInUse.completeStream(
+                                    systemPrompt = systemPrompt,
+                                    messages = messagesToSend,
+                                    tools = currentTools,
+                                    reasoningEffort = currentContext.reasoningEffort,
+                                    fastMode = currentContext.fastMode
+                                )
+                                    .collect { stream.onChunk(it) }
+                            } finally {
+                                // 收敛只对本次请求生效，恢复模型原本的输出上限，避免下一轮越压越小。
+                                if (providerInUse is AnthropicAdapter) {
+                                    providerInUse.maxOutputTokens = modelOutputLimit
+                                }
+                            }
                             // 流正常结束时以 Final 到达时刻为准，更贴近真实生成耗时。
                             callDurationMillis = stream.durationElapsed?.toInt()
                                 ?: (SystemClock.elapsedRealtime() - callStartElapsed).toInt()

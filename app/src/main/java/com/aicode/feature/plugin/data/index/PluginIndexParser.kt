@@ -61,7 +61,10 @@ internal object PluginIndexParser {
         if (rawPlugins.isNotEmpty() && plugins.isEmpty()) {
             throw PluginIndexException("index.json 不含有效插件条目")
         }
-        return PluginIndexDocument(schemaVersion = schemaVersion, plugins = plugins)
+        return PluginIndexDocument(
+            schemaVersion = schemaVersion,
+            plugins = plugins.map { plugin -> plugin.copy(tags = PluginTags.normalize(plugin.tags)) }
+        )
     }
 
     private fun validate(plugin: PluginIndexPlugin) {
@@ -82,9 +85,8 @@ internal object PluginIndexParser {
         plugin.minAppVersion?.let {
             if (SemVer.parse(it) == null) throw PluginIndexException("${plugin.id} 的 min_app_version 非法")
         }
-        if (plugin.tags.any { it !in PluginTags.ALL }) {
-            throw PluginIndexException("${plugin.id} 的 tags 含未知值")
-        }
+        // 标签由索引仓库维护、随时可能新增；旧版本客户端不认识的标签在解析后归入 other，
+        // 而不是拒绝整个索引，否则旧版 App 会因新标签彻底打不开商店。
         if (plugin.tags.size > 4 || plugin.tags.distinct().size != plugin.tags.size) {
             throw PluginIndexException("${plugin.id} 的 tags 数量或重复项非法")
         }
