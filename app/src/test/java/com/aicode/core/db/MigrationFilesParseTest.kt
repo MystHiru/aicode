@@ -39,8 +39,8 @@ class MigrationFilesParseTest {
         val fileVersions = migrationFiles().mapNotNull { file ->
             Regex("(\\d+)_").find(file.name)?.groupValues?.get(1)?.toInt()
         }
-        assertEquals(70, MIGRATION_70_71.startVersion)
-        val versions = (fileVersions + MIGRATION_70_71.endVersion).sorted()
+        assertEquals(71, MIGRATION_71_72.startVersion)
+        val versions = (fileVersions + MIGRATION_71_72.endVersion).sorted()
         assertTrue("没有解析到任何迁移版本号", versions.isNotEmpty())
         assertEquals("版本号必须严格递增连续（允许从 8 起步，但不能缺档）",
             (versions.first()..versions.last()).toList(), versions)

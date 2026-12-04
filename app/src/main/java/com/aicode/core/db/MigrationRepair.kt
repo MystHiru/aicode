@@ -4,46 +4,76 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * 70 → 71：把历史上被跳过或跨分支错位的列补齐，并统一带默认值列的默认值。
+ * 70 → 71：把历史上被跳过或跨分支错位的列补齐。
  *
  * 本分支曾把自己的 `68_add_root_grants.sql` 后移到 70，把上游 68（message 生成耗时）
  * 与 69（供应商并发上限）填进空出的编号。不同发布线的数据库停在不同的版本：
  *
  * - 早期 fork 的 66 号库跳过了 `ai_providers.useResponseWebSocket`；
  * - 部分 68 号库缺 `chat_sessions.fastMode`；
- * - 升级到本版的旧库（停在 70）没有上游 68/69 新增的三列；
- * - 从其他分支（含第三方 fork）复用同一数据库的库，列虽然存在，但建表时没写 DEFAULT，
- *   而实体声明了 `@ColumnInfo(defaultValue = "0")`，Room 校验会因默认值不一致拒绝启动。
+ * - 升级到本版的旧库（停在 70）没有上游 68/69 新增的三列。
  *
- * 前三种用 `ADD COLUMN` 补；最后一种 SQLite 不支持改列默认值，只能重建表把定义改写一致，
- * 数据按列名原样搬过去。整条迁移包在事务里，任一步失败整体回滚，不留半迁移状态。
+ * SQLite 没有 `ADD COLUMN IF NOT EXISTS`，这里按列是否存在条件补列，重复执行安全。
+ * Room 要在整条迁移链完成后才校验列集合，所以放在最后一条边上统一补齐。
+ *
+ * 该迁移已随 `v1.14.0-fork.1` 发布，内容冻结；后续修正只能新增迁移。
  */
 val MIGRATION_70_71 = object : Migration(70, 71) {
     override fun migrate(db: SupportSQLiteDatabase) {
+        db.addColumnIfMissing(
+            table = "ai_providers",
+            column = "useResponseWebSocket",
+            ddl = "INTEGER NOT NULL DEFAULT 0"
+        )
+        db.addColumnIfMissing(
+            table = "ai_providers",
+            column = "maxConcurrentRequests",
+            ddl = "INTEGER NOT NULL DEFAULT 0"
+        )
+        db.addColumnIfMissing(
+            table = "chat_sessions",
+            column = "fastMode",
+            ddl = "INTEGER NOT NULL DEFAULT 0"
+        )
+        db.addColumnIfMissing(table = "agent_messages", column = "ttfbMillis", ddl = "INTEGER")
+        db.addColumnIfMissing(
+            table = "agent_messages",
+            column = "generationWindowMillis",
+            ddl = "INTEGER"
+        )
+
         db.beginTransaction()
         try {
-            db.addColumnIfMissing(
-                table = "ai_providers",
-                column = "useResponseWebSocket",
-                ddl = "INTEGER NOT NULL DEFAULT 0"
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS migration_history (" +
+                    "version INTEGER PRIMARY KEY, " +
+                    "script_name TEXT, " +
+                    "executed_at INTEGER)"
             )
-            db.addColumnIfMissing(
-                table = "ai_providers",
-                column = "maxConcurrentRequests",
-                ddl = "INTEGER NOT NULL DEFAULT 0"
+            db.execSQL(
+                "INSERT OR REPLACE INTO migration_history (version, script_name, executed_at) VALUES (?, ?, ?)",
+                arrayOf<Any>(71, "71_repair_skipped_columns", System.currentTimeMillis())
             )
-            db.addColumnIfMissing(
-                table = "chat_sessions",
-                column = "fastMode",
-                ddl = "INTEGER NOT NULL DEFAULT 0"
-            )
-            db.addColumnIfMissing(table = "agent_messages", column = "ttfbMillis", ddl = "INTEGER")
-            db.addColumnIfMissing(
-                table = "agent_messages",
-                column = "generationWindowMillis",
-                ddl = "INTEGER"
-            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+}
 
+/**
+ * 71 → 72：统一带默认值列的默认值。
+ *
+ * 从其他分支（含第三方 fork）复用同一数据库的库，列虽然存在，但建表时没写 DEFAULT，
+ * 而实体声明了 `@ColumnInfo(defaultValue = "0")`，Room 校验会因默认值不一致拒绝启动。
+ * SQLite 不支持修改已有列的默认值，只能重建表把定义改写一致，数据按列名原样搬过去。
+ *
+ * 列缺失由 71 负责补；这里只需处理「列存在但缺默认值」这一种。
+ */
+val MIGRATION_71_72 = object : Migration(71, 72) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.beginTransaction()
+        try {
             db.ensureColumnDefault(table = "chat_sessions", column = "fastMode", defaultLiteral = "0")
             db.ensureColumnDefault(table = "ai_providers", column = "useResponseWebSocket", defaultLiteral = "0")
             db.ensureColumnDefault(table = "ai_providers", column = "maxConcurrentRequests", defaultLiteral = "0")
@@ -56,7 +86,7 @@ val MIGRATION_70_71 = object : Migration(70, 71) {
             )
             db.execSQL(
                 "INSERT OR REPLACE INTO migration_history (version, script_name, executed_at) VALUES (?, ?, ?)",
-                arrayOf<Any>(71, "71_repair_skipped_columns", System.currentTimeMillis())
+                arrayOf<Any>(72, "72_align_column_defaults", System.currentTimeMillis())
             )
             db.setTransactionSuccessful()
         } finally {

@@ -58,7 +58,7 @@ class MigrationTest {
         helper.createDatabase(dbName, AgentDatabase.SCHEMA_VERSION).close()
 
         val db = Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_70_71)
+            .addMigrations(MIGRATION_71_72)
             .addMigrations(*MigrationLoader.loadMigrations(context))
             .build()
         // 打开即触发 Room 的 identity/schema 校验，entity 与迁移产物不符会抛异常
@@ -89,7 +89,7 @@ class MigrationTest {
         }.close()
 
         val db = Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_70_71)
+            .addMigrations(MIGRATION_71_72)
             .addMigrations(*MigrationLoader.loadMigrations(context))
             .build()
         val columns = mutableSetOf<String>()
@@ -113,7 +113,7 @@ class MigrationTest {
         helper.createDatabase(dbName, 58).close()
 
         val db = Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_70_71)
+            .addMigrations(MIGRATION_71_72)
             .addMigrations(*MigrationLoader.loadMigrations(context))
             .build()
         val tables = mutableSetOf<String>()
@@ -207,6 +207,6 @@ class MigrationTest {
 
     private fun openMigratedDatabase(): AgentDatabase =
         Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_70_71, *MigrationLoader.loadMigrations(context))
+            .addMigrations(MIGRATION_71_72, *MigrationLoader.loadMigrations(context))
             .build()
 }
