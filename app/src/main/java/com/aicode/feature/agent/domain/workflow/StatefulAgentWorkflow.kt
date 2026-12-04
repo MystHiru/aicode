@@ -29,6 +29,7 @@ import com.aicode.feature.agent.domain.prompt.SystemPromptProvider
 import com.aicode.feature.agent.domain.model.id
 import com.aicode.feature.agent.domain.provider.AIProvider
 import com.aicode.feature.agent.domain.provider.AIResponse
+import com.aicode.feature.agent.domain.provider.AgentHttpRequestContext
 import com.aicode.feature.agent.domain.provider.AIStreamChunk
 import com.aicode.feature.agent.domain.provider.ThinkingSignatureInvalidException
 import com.aicode.feature.agent.domain.tool.AgentTool
@@ -630,6 +631,18 @@ class StatefulAgentWorkflow @Inject constructor(
                             estimatedInputTokens = predictedInput
                         )
 
+                        // 没有可信会话上下文时不创建请求身份，HTTP hook 中相关字段保持 null。
+                        val httpContext = hookSessionId?.let { sessionId ->
+                            AgentHttpRequestContext(
+                                runId = hookRunId,
+                                sessionId = sessionId,
+                                scope = hookScope,
+                                agentName = hookAgentName,
+                                mode = currentContext.mode.name,
+                                requestId = hookRequestId
+                            )
+                        }
+
                         // 调用统计埋点：记录请求发出/首字/结束时刻与 usage，失败与取消同样留痕。
                         val callStartElapsed = SystemClock.elapsedRealtime()
                         val callStartWall = System.currentTimeMillis()
@@ -661,7 +674,8 @@ class StatefulAgentWorkflow @Inject constructor(
                                     messages = messagesToSend,
                                     tools = currentTools,
                                     reasoningEffort = currentContext.reasoningEffort,
-                                    fastMode = currentContext.fastMode
+                                    fastMode = currentContext.fastMode,
+                                    httpContext = httpContext
                                 )
                                     .collect { stream.onChunk(it) }
                             } finally {

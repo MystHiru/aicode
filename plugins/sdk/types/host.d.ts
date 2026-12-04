@@ -158,6 +158,52 @@ export type PlanApprovalChoice = 'approve' | 'refine';
 /** 新建会话可用的模式。 */
 export type ChatMode = 'build' | 'plan';
 
+export type ObservedChatMode = 'BUILD' | 'PLAN' | 'AUTO';
+
+/** 用于 observe Hook，也可由可见的插件页面通过 events.on 接收。 */
+export interface PluginObservationPayloads {
+  'app.foreground.changed': { isForeground: boolean };
+  'workspace.changed': { previousWorkspaceKey: string | null; workspaceKey: string | null; backendId: string | null };
+  'chat.session.created': { sessionId: string; source: 'user' | 'plugin' };
+  'chat.session.selected': { sessionId: string };
+  'chat.model.changed': {
+    sessionId: string;
+    previousProviderId: string | null;
+    previousModel: string | null;
+    providerId: string;
+    model: string;
+  };
+  'chat.mode.changed': { sessionId: string; previousMode: ObservedChatMode; mode: ObservedChatMode; source: 'user' | 'agent' | 'goal' };
+  'chat.messages.changed': { sessionId: string };
+  'chat.approval.changed': {
+    sessionId: string;
+    requestId: string;
+    kind: 'tool' | 'question' | 'plan';
+    status: 'pending' | 'resolved' | 'cancelled';
+  };
+}
+
+/**
+ * `agent.http.before` transform hook 的输入。
+ *
+ * `runId` / `sessionId` / `scope` / `agentName` / `mode` / `requestId` 只在内置对话生成请求上有值；
+ * 标题生成、上下文压缩、测试、图片、插件模型句柄等辅助请求没有可信生成上下文，这些字段均为 `null`。
+ * 同一次逻辑请求的网络重试或切换 Key 会再次触发 hook，但 `requestId` 保持不变。
+ * `headers` 是敏感头脱敏后的增量表（真实值以 `{{Token}}` 占位），`body` 为原始 JSON 文本。
+ */
+export interface AgentHttpBeforePayload {
+  runId: string | null;
+  sessionId: string | null;
+  scope: 'main' | 'subagent' | null;
+  agentName: string | null;
+  mode: ObservedChatMode | null;
+  requestId: string | null;
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body: string;
+}
+
 /** 终端标签状态。 */
 export type TerminalState = 'running' | 'finished' | 'cancelled';
 
