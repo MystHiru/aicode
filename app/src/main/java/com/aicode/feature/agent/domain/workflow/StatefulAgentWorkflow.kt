@@ -231,7 +231,10 @@ class StatefulAgentWorkflow @Inject constructor(
         return createStandaloneProvider(config, sessionId)
     }
 
-    private suspend fun getEffectiveProvider(context: AgentContext): AIProvider {
+    private suspend fun getEffectiveProvider(context: AgentContext): AIProvider =
+        createStandaloneProvider(resolveProviderConfig(context), context.sessionId)
+
+    private suspend fun resolveProviderConfig(context: AgentContext): AIProviderConfig {
         val turn = context.turn
         val config = if (turn?.providerId.isNullOrBlank()) {
             resolveProviderConfig(context.sessionId)
@@ -241,7 +244,16 @@ class StatefulAgentWorkflow @Inject constructor(
                 ?.copy(selectedModel = turn.model?.takeIf { it.isNotBlank() } ?: selected.effectiveModel)
         } ?: throw IllegalStateException("尚未配置 AI 供应商，请到设置中添加并选择一个")
         if (config.effectiveModel.isBlank()) throw IllegalStateException("「${config.name}」未选择模型")
-        return createStandaloneProvider(config, context.sessionId)
+        return config
+    }
+
+    override suspend fun estimateContextUsage(context: AgentContext, tools: List<AgentTool>): ContextUsageEstimate {
+        val config = resolveProviderConfig(context)
+        val metadata = modelMetadataService.resolve(config.id, config.type, config.effectiveModel)
+        val systemPrompt = runInterruptible(Dispatchers.IO) { promptProvider.build(context) }
+        val tokens = withContext(Dispatchers.Default) { ContextTokenEstimator.estimate(systemPrompt, context.history, tools) }
+        val usage = AgentEvent.ContextUsage(tokens, ModelContextPolicy.effectiveInputBudget(metadata), estimated = true)
+        return ContextUsageEstimate(config.id, config.effectiveModel, usage)
     }
 
     /**
@@ -515,6 +527,11 @@ class StatefulAgentWorkflow @Inject constructor(
         val promptStartedNs = System.nanoTime()
         FileLogger.memoryCheckpoint(TAG, "prompt.start", details = "operation=$promptStartedNs")
         val systemPrompt = runInterruptible(Dispatchers.IO) { promptProvider.build(currentContext) }
+        // 压缩只对 Room 会话落库：turn 存在时取它绑定的会话引用，非 Room 回退为不落库。
+        val roomSessionId = when (val turn = currentContext.turn) {
+            null -> currentContext.sessionId
+            else -> (turn.sessionRef as? SessionRef.Room)?.opaqueId
+        }
         FileLogger.memoryCheckpoint(
             TAG,
             "prompt.ready",
@@ -582,7 +599,7 @@ class StatefulAgentWorkflow @Inject constructor(
                             val compaction = contextCompactor.compactIfNeeded(
                                 state.messages,
                                 compactionProvider,
-                                currentContext.sessionId.takeIf { currentContext.turn == null || currentContext.turn.sessionRef is SessionRef.Room },
+                                roomSessionId,
                                 windowProvider = aiProvider,
                                 systemPrompt = systemPrompt,
                                 tools = currentTools,
@@ -703,7 +720,7 @@ class StatefulAgentWorkflow @Inject constructor(
                                 val recovery = contextCompactor.compactIfNeeded(
                                     state.messages,
                                     compactionProvider,
-                                    currentContext.sessionId.takeIf { currentContext.turn == null || currentContext.turn.sessionRef is SessionRef.Room },
+                                    roomSessionId,
                                     force = true,
                                     windowProvider = aiProvider,
                                     systemPrompt = systemPrompt,
@@ -786,7 +803,7 @@ class StatefulAgentWorkflow @Inject constructor(
                                 val recovery = contextCompactor.compactIfNeeded(
                                     state.messages,
                                     compactionProvider,
-                                    currentContext.sessionId.takeIf { currentContext.turn == null || currentContext.turn.sessionRef is SessionRef.Room },
+                                    roomSessionId,
                                     force = true,
                                     windowProvider = aiProvider,
                                     systemPrompt = systemPrompt,

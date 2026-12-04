@@ -174,7 +174,7 @@ class ContextCompactorTest {
             assertSame(original, result.messages)
         }
         coVerify(exactly = 3) { records.insert(match { it.status == "error" }) }
-        coVerify(exactly = 0) { dao.commitCompaction(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { dao.commitCompaction(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -185,33 +185,35 @@ class ContextCompactorTest {
         assertFalse(result.compacted)
         assertSame(original, result.messages)
         coVerify(atMost = 32) { provider.complete(any(), any(), any(), any()) }
-        coVerify(exactly = 0) { dao.commitCompaction(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { dao.commitCompaction(any(), any(), any(), any(), any()) }
     }
 
     @Test
     fun missingPersistedAnchorSkipsCommitButKeepsCompaction() = runTest {
         prepare()
-        coEvery { dao.getMessagesBySessionOnce("session") } returns emptyList()
-        val result = compactor.compactIfNeeded(history(), provider, sessionId = "session", force = true)
-        // 历史还没全部落库时只做瞬态压缩，不提交 Room（避免删掉不存在的行），
-        // 也不能因此整轮失败——否则大历史会卡在「压缩失败 → 下轮重试」循环。
-        assertTrue(result.compacted)
-        coVerify(exactly = 0) { dao.commitCompaction(any(), any(), any(), any()) }
+        coEvery { dao.getCompactionCandidates("session") } returns emptyList()
+        val original = history()
+        assertSame(original, compactor.compactIfNeeded(original, provider, sessionId = "session", force = true).messages)
+        coVerify(exactly = 0) { provider.complete(any(), any(), any(), any()) }
     }
 
     @Test
     fun commitUsesHeadIdsAndCompactionTriggerTimestamp() = runTest {
         prepare()
         every { persistence.nextTimestamp() } returnsMany listOf(300L, 301L)
-        coEvery { dao.getMessagesBySessionOnce("session") } returns listOf(
+        val expectedHistory = listOf(
             AgentMessageEntity(id = "old", sessionId = "session", role = "USER", content = "history", timestamp = 50),
             AgentMessageEntity(id = "answer", sessionId = "session", role = "ASSISTANT", content = "done", timestamp = 200),
-            AgentMessageEntity(id = "goal", sessionId = "session", role = "USER", content = "goal", timestamp = 100)
+            AgentMessageEntity(id = "goal", sessionId = "session", role = "USER", content = "goal", timestamp = 250)
         )
+        coEvery { dao.getCompactionCandidates("session") } returns expectedHistory
         val result = compactor.compactIfNeeded(history(), provider, sessionId = "session", force = true)
         assertTrue(result.compacted)
         coVerify(exactly = 1) {
-            dao.commitCompaction("session", listOf("old"), match { it.map { row -> row.timestamp } == listOf(300L, 301L) }, any())
+            dao.commitCompaction(
+                "session", listOf("old"), match { it.map { row -> row.timestamp } == listOf(300L, 301L) },
+                any(), expectedHistory
+            )
         }
         coVerify(exactly = 1) { persistence.invalidateHistory("session") }
     }
@@ -241,15 +243,16 @@ class ContextCompactorTest {
     @Test
     fun transactionFailureReturnsOriginal() = runTest {
         prepare()
-        coEvery { dao.getMessagesBySessionOnce("session") } returns listOf(
+        coEvery { dao.getCompactionCandidates("session") } returns listOf(
             AgentMessageEntity(id = "old", sessionId = "session", role = "USER", content = "history", timestamp = 50),
             AgentMessageEntity(id = "goal", sessionId = "session", role = "USER", content = "goal", timestamp = 100)
         )
-        coEvery { dao.commitCompaction(any(), any(), any(), any()) } throws IllegalStateException("transaction failed")
+        coEvery { dao.commitCompaction(any(), any(), any(), any(), any()) } throws IllegalStateException("transaction failed")
         val original = history()
         val result = compactor.compactIfNeeded(original, provider, sessionId = "session", force = true)
         assertFalse(result.compacted)
         assertSame(original, result.messages)
+        coVerify(exactly = 1) { dao.commitCompaction(any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) { persistence.invalidateHistory(any()) }
     }
 
