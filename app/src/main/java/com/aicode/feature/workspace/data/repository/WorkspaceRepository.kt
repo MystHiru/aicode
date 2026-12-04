@@ -157,6 +157,7 @@ class WorkspaceRepository internal constructor(
 
     private fun operation(): BackendOperation = currentOperation
 
+
     private suspend fun checkCurrent(operation: BackendOperation) {
         currentCoroutineContext().ensureActive()
         requireCurrent(operation)
@@ -442,6 +443,7 @@ class WorkspaceRepository internal constructor(
         operation.mutex.withLock {
             checkCurrent(operation)
             if (_current.value == null) restoreAndActivate(operation)
+            operation.initializedRemoteConfig = remoteSshConnection.config
             operation.initialized = true
         }
     }
@@ -541,6 +543,7 @@ class WorkspaceRepository internal constructor(
     /** 重新扫描工作区可用性（打开面板、拔插存储后调用），失联项置灰并在必要时回退当前工作区。 */
     suspend fun refreshAvailability() = withContext(Dispatchers.IO) {
         val operation = operation()
+        if (isBuiltinRemoteSsh(operation.backend) && !remoteSshConnection.isConnected()) return@withContext
         val initialized = operation.mutex.withLock { operation.initialized }
         if (!initialized && _current.value?.instanceId == operation.instanceId) {
             initialize()

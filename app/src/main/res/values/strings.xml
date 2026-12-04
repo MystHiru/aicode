@@ -610,6 +610,8 @@
     <string name="chat_no_remote_connection">未连接远程服务器</string>
     <string name="chat_placeholder">有什么可以帮你的？</string>
     <string name="chat_input_hint">描述你的需求，我来帮你编写、修改或解释代码</string>
+    <string name="chat_navigator_current_turn">当前</string>
+    <string name="chat_navigator_empty_preview">（仅附件消息）</string>
 
     <!-- Agent Status -->
     <string name="agent_stopped_by_user">已被用户停止</string>
@@ -2295,7 +2297,7 @@
     <string name="plugins_store_installed">已安装</string>
     <string name="plugins_store_unavailable">此来源的插件当前不可用</string>
     <string name="plugins_store_incompatible">不兼容</string>
-    <string name="plugins_store_requires_min_version">要求 AiCode >= %1$s</string>
+    <string name="plugins_store_requires_min_version">要求插件接口 >= %1$s</string>
     <string name="plugins_store_retry">重试</string>
     <string name="plugins_store_download_preparing">正在查找并准备插件包…</string>
     <string name="plugins_store_download_progress">正在下载：%1$d%%</string>
@@ -2327,6 +2329,22 @@
     <string name="plugins_store_badge_official">官方</string>
     <string name="plugins_store_source_all">全部</string>
     <string name="plugins_store_group_count">%1$d 个插件</string>
+    <string name="plugins_store_tag_all">全部</string>
+    <string name="plugins_store_tag_tool">工具</string>
+    <string name="plugins_store_tag_skill">技能</string>
+    <string name="plugins_store_tag_agent">代理</string>
+    <string name="plugins_store_tag_mcp">MCP</string>
+    <string name="plugins_store_tag_other">其他</string>
+    <string name="plugins_store_tab_overview">介绍</string>
+    <string name="plugins_store_tab_changelog">更新日志</string>
+    <string name="plugins_store_metric_downloads">安装量</string>
+    <string name="plugins_store_metric_stars">星标</string>
+    <string name="plugins_store_metric_version">最新版本</string>
+    <string name="plugins_store_metric_plugin_api">最低接口版本</string>
+    <string name="plugins_store_changelog_failed">无法获取更新日志，请检查网络后重试。</string>
+    <string name="plugins_store_changelog_empty">暂无更新日志</string>
+    <string name="plugins_store_changelog_cached">网络不可用，展示缓存内容</string>
+    <string name="plugins_store_changelog_prerelease">预发布</string>
     <string name="plugins_store_sources_label">第三方插件源</string>
     <string name="plugins_store_sources_hint">一行一个地址，排在内置的 AiCode 和 Vanta 索引之后。</string>
     <string name="plugins_store_mirror_label">镜像加速地址</string>

@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import com.aicode.core.net.readResponseCancellable
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.plugin.data.PluginStoreSettingsRepository
+import com.aicode.feature.plugin.domain.PluginApi
 import com.aicode.feature.plugin.domain.SemVer
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.ByteArrayOutputStream
@@ -81,10 +82,6 @@ class PluginIndexClient @Inject constructor(
     private val logoCacheRoot = File(context.cacheDir, "plugin-store-icons")
     private val logoRefreshLocks = ConcurrentHashMap<String, Mutex>()
 
-    private val hostAppVersion: SemVer? = runCatching {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName?.let(SemVer::parse)
-    }.getOrNull()
-
     suspend fun readCachedIndex(source: PluginIndexSource): PluginIndexSnapshot? = withContext(Dispatchers.IO) {
         val file = cacheFile(source)
         readCache(source, file)?.let { PluginIndexSnapshot(it, file.lastModified()) }
@@ -125,16 +122,8 @@ class PluginIndexClient @Inject constructor(
         }
 
     fun isCompatible(plugin: PluginIndexPlugin): Boolean {
-        val minimum = plugin.minAppVersion?.let { SemVer.parse(it) ?: return false } ?: return true
-        val current = hostAppVersion ?: return true
-        // 开发 / RC 构建按同一 major.minor.patch 的正式版看待；
-        // 最低版本本身是预发布时，仍按完整版本比较。
-        val comparable = if (minimum.preRelease.isEmpty()) {
-            SemVer(current.major, current.minor, current.patch)
-        } else {
-            current
-        }
-        return comparable >= minimum
+        val minimum = plugin.minPluginApiVersion?.let { SemVer.parse(it) ?: return false } ?: return true
+        return PluginApi.VERSION >= minimum
     }
 
     /**

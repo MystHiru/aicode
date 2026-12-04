@@ -43,7 +43,8 @@ data class PluginIndexPlugin(
     /** 直接下载的插件包；缺省时按 repository 的 GitHub Release 查找。 */
     @SerialName("package_url") val packageUrl: String? = null,
     @SerialName("package_size") val packageSize: Long? = null,
-    @SerialName("package_sha256") val packageSha256: String? = null
+    @SerialName("package_sha256") val packageSha256: String? = null,
+    @SerialName("min_plugin_api_version") val minPluginApiVersion: String? = null
 )
 
 /**
