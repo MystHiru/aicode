@@ -91,6 +91,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun QueuedRequestPanel(
     queuedRequests: List<QueuedRequest>,
+    isStoppingPreviousRun: Boolean = false,
     sessionId: String,
     forceCollapse: Boolean = false,
     onRemoveQueued: (String) -> Unit,
@@ -132,7 +133,11 @@ internal fun QueuedRequestPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = stringResource(R.string.chat_queue_title, queuedRequests.size),
+                    text = if (isStoppingPreviousRun) {
+                        stringResource(R.string.chat_queue_title_stopping, queuedRequests.size)
+                    } else {
+                        stringResource(R.string.chat_queue_title, queuedRequests.size)
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -209,6 +209,13 @@ class AIAgentViewModel @Inject constructor(
     private val streamingAssistantOwner = Any()
     private val _currentSessionId = MutableStateFlow<String?>(null)
     val currentSessionId: StateFlow<String?> = _currentSessionId.asStateFlow()
+
+    /** 当前会话是否处于「已点停止、上一轮仍在收尾」的真空期。 */
+    val isCancelling: StateFlow<Boolean> = combine(
+        _currentSessionId, agentRunManager.cancellingSessions
+    ) { id, sessions ->
+        id != null && id in sessions
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     private var chatSearchOpenJob: Job? = null
     private val _pendingScrollMessage = MutableStateFlow<PendingChatScroll?>(null)
     internal val pendingScrollMessage = _pendingScrollMessage.asStateFlow()

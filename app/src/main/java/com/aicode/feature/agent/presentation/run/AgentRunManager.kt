@@ -178,7 +178,7 @@ class AgentRunManager @Inject constructor(
 
     /** 会话是否被占用：有活跃 run，或正在执行命令（压缩、斜杠命令）。准入判定必须与登记在 `synchronized(sessionJobs)` 内原子完成。 */
     private fun isSessionBusy(sessionId: String): Boolean =
-        sessionJobs[sessionId]?.isActive == true || sessionId in _runningCommandSessions.value
+        sessionJobs[sessionId]?.isCompleted == false || sessionId in _runningCommandSessions.value
     private val chatRequestConsumerId = UUID.randomUUID().toString()
     private val goalEmptyTurnCounts = ConcurrentHashMap<String, Int>()
 
@@ -249,6 +249,13 @@ class AgentRunManager @Inject constructor(
 
     private val _queuedRequests = MutableStateFlow<Map<String, List<QueuedRequest>>>(emptyMap())
     val queuedRequests: StateFlow<Map<String, List<QueuedRequest>>> = _queuedRequests.asStateFlow()
+
+    /**
+     * 已点「停止」但 job 尚未真正退出的会话：UI 据此提示「正在停止上一轮」，
+     * 避免这段真空期里排队等待被误认为消息丢失。
+     */
+    private val _cancellingSessions = MutableStateFlow<Set<String>>(emptySet())
+    val cancellingSessions: StateFlow<Set<String>> = _cancellingSessions.asStateFlow()
 
     private val _runningCommandSessions = MutableStateFlow<Set<String>>(emptySet())
     val runningCommandSessions: StateFlow<Set<String>> = _runningCommandSessions.asStateFlow()
@@ -1114,6 +1121,8 @@ class AgentRunManager @Inject constructor(
                 _reasoningDurationEvents.tryEmit(ReasoningDurationEvent(stoppedAssistant.messageId, duration))
             }
         }
+        // 先登记「取消中」再取消 job：完成回调里会把它清掉，顺序反了会漏掉这段真空期。
+        _cancellingSessions.update { it + sessionId }
         job.cancel()
         if (sessionJobs[sessionId]?.isActive != true) {
             setAgentState(sessionId, AgentUIState.Idle)
@@ -1202,6 +1211,7 @@ class AgentRunManager @Inject constructor(
         }
         jobs.forEach { it.cancel() }
         sessionJobs.clear()
+        _cancellingSessions.value = emptySet()
         externalSessionIds.clear()
         commandJobs.values.forEach { it.cancel() }
         commandJobs.clear()
@@ -2025,7 +2035,10 @@ class AgentRunManager @Inject constructor(
             }
             sessionJobs[sessionId] = job
             streamingAssistantStore.startRun(sessionId, runToken)
-            job.invokeOnCompletion { streamingAssistantStore.finishRun(sessionId, runToken) }
+            job.invokeOnCompletion {
+                _cancellingSessions.update { it - sessionId }
+                streamingAssistantStore.finishRun(sessionId, runToken)
+            }
             job.start()
         }
         return job
