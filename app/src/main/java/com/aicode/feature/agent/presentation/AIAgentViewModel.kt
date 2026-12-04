@@ -71,6 +71,7 @@ import com.aicode.feature.plugin.domain.session.ExternalSessionMessage
 import com.aicode.feature.plugin.domain.session.ExternalSessionSummary
 import com.aicode.feature.plugin.runtime.ExternalSessionService
 import com.aicode.feature.plugin.runtime.ExternalSessionStore
+import com.aicode.feature.plugin.runtime.PluginObservationEvents
 import com.aicode.feature.terminal.domain.TabFinishedEvent
 import com.aicode.feature.terminal.domain.TerminalKeepaliveService
 import com.aicode.feature.terminal.domain.TerminalSessionManager
@@ -203,6 +204,7 @@ class AIAgentViewModel @Inject constructor(
     private val workflowRegistry: AgentWorkflowRegistry,
     private val externalSessionStore: ExternalSessionStore,
     private val externalSessionService: ExternalSessionService,
+    private val pluginObservations: PluginObservationEvents,
     @param:ApplicationContext private val context: Context
 ) : ViewModel(), SlashCommandContext {
 
@@ -221,12 +223,14 @@ class AIAgentViewModel @Inject constructor(
     internal val pendingScrollMessage = _pendingScrollMessage.asStateFlow()
 
     private fun updateSelectedSessionId(sessionId: String?) {
-        if (_currentSessionId.value != sessionId) {
+        val previous = _currentSessionId.value
+        if (previous != sessionId) {
             chatSearchOpenJob?.cancel()
             _pendingScrollMessage.value = null
         }
         agentRunManager.setSelectedLocalSession(streamingAssistantOwner, sessionId)
         _currentSessionId.value = sessionId
+        if (sessionId != null) pluginObservations.sessionSelected(previous, sessionId)
     }
 
     override fun onCleared() {
@@ -1889,6 +1893,7 @@ class AIAgentViewModel @Inject constructor(
         leaveExternalSessionForLocalSwitch()
         val ws = _currentWorkspace.value
         if (ws.isBlank()) return@launch
+        val workspaceRef = pluginObservations.captureWorkspaceRef()
         val workspace = currentTeamDraftWorkspace(ws)
         val curId = _currentSessionId.value
         val reusableId = curId?.takeIf { id ->
@@ -1905,6 +1910,7 @@ class AIAgentViewModel @Inject constructor(
         // 不阻塞会话创建——MCP 环境未就绪/超时时不能卡住「新建会话」。
         mcpManager.reconnectUnconnectedAsync()
         val sid = createAndUpsertSession(ws)
+        pluginObservations.sessionCreated(sid, source = "user", workspaceRef = workspaceRef)
         if (_currentWorkspace.value == ws && (workspace == null || currentTeamDraftWorkspace(ws) == workspace)) {
             updateSelectedSessionId(sid)
         }
@@ -1918,8 +1924,10 @@ class AIAgentViewModel @Inject constructor(
 
     fun setSessionMode(mode: AgentMode) {
         val sid = _currentSessionId.value ?: return
+        val workspaceRef = pluginObservations.captureWorkspaceRef()
         viewModelScope.launch {
-            sessionUseCase.updateMode(sid, mode.name)
+            val previous = sessionUseCase.updateMode(sid, mode.name) ?: return@launch
+            pluginObservations.modeChanged(sid, previous.name, mode.name, source = "user", workspaceRef = workspaceRef)
             // 工作期间切换：把新模式作为系统事件投递给运行中的 agent，本轮即时生效（见 StatefulAgentWorkflow）。
             // 连续切换时队列只保留最新一次，AI 只看到最终模式而非中间状态。
             // 空闲时无需投递——下一轮开轮会按新模式注入一次提醒。
@@ -1993,9 +2001,10 @@ class AIAgentViewModel @Inject constructor(
             return
         }
         val sid = _currentSessionId.value ?: return
-        agentRunManager.clearContextUsage(sid)
+        val workspaceRef = pluginObservations.captureWorkspaceRef()
         viewModelScope.launch {
-            sessionUseCase.updateProviderModel(sid, providerId, model)
+            val previous = sessionUseCase.changeProviderModel(sid, providerId, model) ?: return@launch
+            pluginObservations.modelChanged(sid, previous.providerId, previous.model, providerId, model, workspaceRef)
             agentRunManager.clearContextUsage(sid)
             // 空会话中的选择视为「新会话默认模型」，供下次新建会话沿用
             if (sessionUseCase.isSessionEmpty(sid)) {

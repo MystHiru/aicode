@@ -125,6 +125,7 @@ import com.aicode.feature.plugin.presentation.PluginStoreItem
 import com.aicode.feature.plugin.presentation.PluginStoreViewModel
 import com.aicode.feature.plugin.presentation.PluginThemeTokens
 import com.aicode.feature.plugin.presentation.PluginPageHost
+import com.aicode.feature.plugin.presentation.PluginRuntimeStatusAction
 import com.aicode.feature.plugin.presentation.pluginPageIcon
 import com.aicode.feature.plugin.presentation.PluginWebBridgeInstaller
 import com.aicode.feature.plugin.presentation.PluginWebViewCache
@@ -511,6 +512,7 @@ internal fun SettingsScreen(
     val pluginDownloadMirror by pluginsViewModel.downloadMirror.collectAsStateWithLifecycle()
     val pluginAutoUpdate by pluginsViewModel.autoUpdatePlugins.collectAsStateWithLifecycle()
     val pluginConfirmThirdParty by pluginsViewModel.confirmThirdPartyInstall.collectAsStateWithLifecycle()
+    val pluginRuntimeStatus by pluginsViewModel.runtimeStatus.collectAsStateWithLifecycle()
     var selectedPluginId by remember { mutableStateOf<String?>(null) }
     var pluginDetailReturn by remember { mutableStateOf(SettingsSection.Plugins) }
     var selectedStoreItem by remember { mutableStateOf<PluginStoreItem?>(null) }
@@ -1219,6 +1221,10 @@ internal fun SettingsScreen(
                             }
                         }
                         SettingsSection.Plugins -> {
+                            PluginRuntimeStatusAction(
+                                status = pluginRuntimeStatus,
+                                onRefresh = pluginsViewModel::refreshRuntimeStatus
+                            )
                             IconButton(onClick = { showPluginSettingsSheet = true }) {
                                 Icon(
                                     FeatherIcons.Settings,
@@ -1883,7 +1889,11 @@ internal fun SettingsScreen(
                     devRootPath = pluginsViewModel.devRootPath,
                     refreshing = pluginsRefreshing,
                     devRefreshing = pluginDevRefreshing,
-                    onRefresh = pluginsViewModel::refresh,
+                    onRefresh = {
+                        pluginsViewModel.refresh()
+                        pluginsViewModel.refreshRuntimeStatus()
+                    },
+                    onRefreshRuntimeStatus = pluginsViewModel::refreshRuntimeStatus,
                     onRefreshDevProjects = pluginsViewModel::refreshDevProjects,
                     onOpenDevDetail = {
                         selectedDevProject = it
@@ -2830,7 +2840,7 @@ internal fun SettingsMenu(
 
 }
 
-/** 插件槽位入口行：按槽位追加到对应分组末尾，副标题标明来源。 */
+/** 插件槽位入口行：按槽位追加到对应分组末尾。 */
 @Composable
 private fun PluginSettingsRows(
     pages: List<PluginPage>,
@@ -2843,7 +2853,6 @@ private fun PluginSettingsRows(
         SettingsRow(
             icon = pluginPageIcon(page.icon),
             title = page.title.resolve(languageTag),
-            subtitle = stringResource(R.string.plugins_ext_entry_subtitle, page.pluginId),
             onClick = { onOpen(page) }
         )
     }

@@ -45,6 +45,7 @@ import io.mockk.Called
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.coEvery
 import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
@@ -139,9 +140,14 @@ class AgentRunManagerExternalTurnTest {
             subAgentEventBus = subAgentEventBus,
             agentNotificationCenter = agentNotificationCenter,
             agentDefinitionRepository = agentDefinitionRepository,
+            pluginObservations = mockk(relaxed = true),
             workspaceRepository = mockk {
-                every { current } returns MutableStateFlow(null)
-                every { bindBrowserWorkspace(null) } returns null
+                every { current } returns kotlinx.coroutines.flow.MutableStateFlow(null)
+                every { bindBrowserWorkspace(any()) } returns null
+                coEvery { withCurrentWorkspace(any(), any()) } coAnswers {
+                    @Suppress("UNCHECKED_CAST")
+                    (secondArg<suspend () -> Boolean>()).invoke()
+                }
             },
             context = context
         )

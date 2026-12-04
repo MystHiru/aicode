@@ -271,6 +271,10 @@ class WorkspaceRepository internal constructor(
     private val _current = MutableStateFlow<Workspace?>(null)
     val current: StateFlow<Workspace?> = _current.asStateFlow()
 
+    // 初始化暂时清空 current 不代表用户离开了该工作区。
+    private val _committedSelection = MutableStateFlow<Workspace?>(null)
+    val committedSelection: StateFlow<Workspace?> = _committedSelection.asStateFlow()
+
     /** 远程工作区初始化失败（根路径/默认工作区创建失败）的提示文案；UI 消费后置 null。 */
     private val _initError = MutableStateFlow<String?>(null)
     val initError: StateFlow<String?> = _initError.asStateFlow()
@@ -362,6 +366,7 @@ class WorkspaceRepository internal constructor(
     private suspend fun setCurrent(
         operation: BackendOperation,
         target: Workspace?,
+        commitSelection: Boolean = true,
         beforePublish: suspend () -> Unit = {}
     ) = currentTransition.withLock {
         checkCurrent(operation)
@@ -373,7 +378,7 @@ class WorkspaceRepository internal constructor(
             if (changed) withContext(NonCancellable) { browserWorkspace.drainAndClear() }
             checkCurrent(operation)
             beforePublish()
-            publish(operation) { publishCurrentLocked(target) }
+            publish(operation) { publishCurrentLocked(target, commitSelection = commitSelection) }
         } catch (e: CancellationException) {
             synchronized(operationLock) {
                 if (changed && operation.backendGeneration == browserWorkspace.backendGeneration) {
@@ -384,9 +389,14 @@ class WorkspaceRepository internal constructor(
         }
     }
 
-    private fun publishCurrentLocked(target: Workspace?, browserReady: Boolean = true) {
+    private fun publishCurrentLocked(
+        target: Workspace?,
+        browserReady: Boolean = true,
+        commitSelection: Boolean = false
+    ) {
         if (browserReady) browserWorkspace.activate(target?.ref)
         _current.value = target
+        if (commitSelection) _committedSelection.value = target
     }
 
     private suspend fun refreshAndRestore(operation: BackendOperation) {
@@ -637,7 +647,7 @@ class WorkspaceRepository internal constructor(
         val current = _current.value?.takeIf { it.instanceId == operation.instanceId } ?: return
         val matched = _workspaces.value.firstOrNull { it.ref == current.ref }
         if (matched != null && matched.available) {
-            setCurrent(operation, matched) {
+            setCurrent(operation, matched, commitSelection = false) {
                 if (isBuiltinRemoteSsh(backend)) {
                     // SSH 重连会清掉本地的注入状态；即使工作区仍可用，也必须重新上传配置并恢复环境注入。
                     onWorkspaceActivated(operation, matched)
@@ -1015,6 +1025,8 @@ class WorkspaceRepository internal constructor(
 
     /** 单引号转义，保证 shell 命令安全。 */
     private fun shellQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
+
+    fun activeWorkspace(): Workspace? = _current.value?.takeIf { it.instanceId == activeBackend().instanceId }
 
     /** 当前工作区的路径，供 projectRoot / 命令执行目录使用。
      * 本地模式返回宿主工作区绝对路径；远程模式返回选中工作区的远程绝对路径（命令 cd 到此）。

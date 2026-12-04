@@ -201,11 +201,13 @@ class AgentRunManagerSlashCommandTest {
             subAgentEventBus = subAgentEventBus,
             agentNotificationCenter = agentNotificationCenter,
             agentDefinitionRepository = agentDefinitionRepository,
+            pluginObservations = mockk(relaxed = true),
             workspaceRepository = mockk {
-                every { current } returns MutableStateFlow(null)
-                every { bindBrowserWorkspace(null) } returns null
-                coEvery { withCurrentWorkspace(null, any()) } coAnswers {
-                    secondArg<suspend () -> Boolean>().invoke()
+                every { current } returns kotlinx.coroutines.flow.MutableStateFlow(null)
+                every { bindBrowserWorkspace(any()) } returns null
+                coEvery { withCurrentWorkspace(any(), any()) } coAnswers {
+                    @Suppress("UNCHECKED_CAST")
+                    (secondArg<suspend () -> Boolean>()).invoke()
                 }
             },
             context = context

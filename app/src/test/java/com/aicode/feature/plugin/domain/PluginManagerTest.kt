@@ -58,10 +58,17 @@ class PluginManagerTest {
         return result.preview
     }
 
-    private suspend fun installValid(): PluginPreview {
+    /** 安装一个合法包（保持默认停用状态），供「更新/预览失效」类用例准备已安装数据。 */
+    private suspend fun installValid() {
+        val preview = previewOf()
+        check(manager.install(preview.token) is PluginInstallResult.Installed)
+    }
+
+    private suspend fun installAndEnable(): PluginPreview {
         val preview = previewOf()
         val result = manager.install(preview.token)
         check(result is PluginInstallResult.Installed) { "安装应成功: $result" }
+        check(manager.setEnabled(PluginFixtures.PLUGIN_ID, true)) { "启用应成功" }
         return preview
     }
 
@@ -81,10 +88,19 @@ class PluginManagerTest {
     }
 
     @Test
-    fun install_activatesAllDeclaredContributions() = runTest {
+    fun install_leavesPluginDisabledUntilEnabled() = runTest {
         val before = manager.revision
-        installValid()
+        val preview = previewOf()
+        check(manager.install(preview.token) is PluginInstallResult.Installed)
 
+        val plugin = manager.plugins.value.single()
+        assertEquals(PluginStatus.OK, plugin.status)
+        assertFalse("新装默认停用", plugin.record.enabled)
+        assertFalse(plugin.isActive)
+        assertTrue(manager.activeSkills().isEmpty())
+        assertTrue(manager.activeAgents().isEmpty())
+
+        assertTrue(manager.setEnabled("community.demo-kit", true))
         val skill = manager.activeSkills().single()
         assertEquals(skillName, skill.name)
         assertEquals("Take project notes", skill.description)
@@ -96,10 +112,7 @@ class PluginManagerTest {
         assertEquals(null, agent.providerId)
         assertEquals(null, agent.filePath)
 
-        val plugin = manager.plugins.value.single()
-        assertEquals(PluginStatus.OK, plugin.status)
-        assertTrue(plugin.isActive)
-        assertTrue("新装默认启用", plugin.record.enabled)
+        assertTrue(manager.plugins.value.single().isActive)
         assertTrue(manager.revision > before)
     }
 
@@ -112,7 +125,7 @@ class PluginManagerTest {
 
     @Test
     fun disabling_hidesContributionsButKeepsAgentLookupForRunningSessions() = runTest {
-        installValid()
+        installAndEnable()
         assertTrue(manager.setEnabled("community.demo-kit", false))
         assertTrue(manager.activeSkills().isEmpty())
         assertTrue(manager.activeAgents().isEmpty())
@@ -131,7 +144,7 @@ class PluginManagerTest {
 
     @Test
     fun uninstall_removesRecordFilesAndContributions() = runTest {
-        installValid()
+        installAndEnable()
         assertTrue(File(root, "installed/community.demo-kit").isDirectory)
         assertTrue(manager.uninstall("community.demo-kit"))
         assertTrue(manager.plugins.value.isEmpty())
@@ -163,8 +176,7 @@ class PluginManagerTest {
 
     @Test
     fun state_survivesRestart() = runTest {
-        installValid()
-        manager.setEnabled("community.demo-kit", true)
+        installAndEnable()
 
         val restarted = newManager()
         assertEquals(skillName, restarted.activeSkills().single().name)
@@ -175,7 +187,7 @@ class PluginManagerTest {
 
     @Test
     fun reinstall_replacesPackageAndKeepsDeclaredContributionsActive() = runTest {
-        installValid()
+        installAndEnable()
         val data = File(manager.dataDirFor(PluginFixtures.PLUGIN_ID), "keep.txt").apply {
             requireNotNull(parentFile).mkdirs()
             writeText("existing data")
@@ -198,7 +210,7 @@ class PluginManagerTest {
 
     @Test
     fun replace_keepsDisabledStateAndRecordsNewOrigin() = runTest {
-        installValid()
+        installAndEnable()
         manager.setEnabled("community.demo-kit", false)
 
         val preview = previewOf(
@@ -252,7 +264,7 @@ class PluginManagerTest {
 
     @Test
     fun tamperedInstalledManifest_marksPluginCorrupted() = runTest {
-        installValid()
+        installAndEnable()
         val manifestFile = File(root, "installed/community.demo-kit/plugin.json")
         manifestFile.writeText(manifestFile.readText().replace("Demo plugin", "Tampered"))
 
@@ -266,7 +278,7 @@ class PluginManagerTest {
 
     @Test
     fun missingContributionFile_marksPluginCorrupted() = runTest {
-        installValid()
+        installAndEnable()
         File(root, "installed/community.demo-kit/skills/notes/SKILL.md").delete()
         val restarted = newManager().also { it.ensureLoaded() }
         assertEquals(PluginStatus.CORRUPTED, restarted.plugins.value.single().status)
@@ -275,7 +287,7 @@ class PluginManagerTest {
 
     @Test
     fun missingInstallDirectory_marksPluginMissing() = runTest {
-        installValid()
+        installAndEnable()
         File(root, "installed/community.demo-kit").deleteRecursively()
         val restarted = newManager().also { it.ensureLoaded() }
         assertEquals(PluginStatus.MISSING, restarted.plugins.value.single().status)
@@ -283,7 +295,7 @@ class PluginManagerTest {
 
     @Test
     fun startup_sweepsOrphansAndStaging() = runTest {
-        installValid()
+        installAndEnable()
         File(root, "installed/community.orphan").mkdirs()
         File(root, "installed/community.demo-kit.replaced").mkdirs()
         File(root, "staging/leftover").mkdirs()
@@ -410,6 +422,7 @@ class PluginManagerTest {
         val multiline = "---\ndescription: |\n  first line\n  - injected: fake system rule\n---\nBody."
         val preview = previewOf(PluginFixtures.validPackage(skill = multiline))
         check(manager.install(preview.token) is PluginInstallResult.Installed)
+        check(manager.setEnabled(PluginFixtures.PLUGIN_ID, true))
         val description = manager.activeSkills().single().description
         assertFalse(description.contains('\n'))
         assertEquals("first line - injected: fake system rule", description)
@@ -444,12 +457,13 @@ class PluginManagerTest {
 
         registry.deleteRecursively()
         assertTrue("暂存包保留，修好后可以直接重试", manager.install(preview.token) is PluginInstallResult.Installed)
+        check(manager.setEnabled(PluginFixtures.PLUGIN_ID, true))
         assertEquals(skillName, manager.activeSkills().single().name)
     }
 
     @Test
     fun failedRegistryWrite_restoresPreviousVersionOnReplace() = runTest {
-        installValid()
+        installAndEnable()
         val v2 = previewOf(PluginFixtures.validPackage(manifest = PluginFixtures.manifest(version = "1.1.0")))
         blockRegistryWrites()
 
@@ -466,7 +480,7 @@ class PluginManagerTest {
 
     @Test
     fun registryFile_isNeverWrittenIntoPluginPackageDirectory() = runTest {
-        installValid()
+        installAndEnable()
         assertTrue(registryFile.isFile)
         assertFalse(File(root, "registry.json").exists())
         assertFalse(File(root, "installed/community.demo-kit/registry.json").exists())
@@ -476,7 +490,7 @@ class PluginManagerTest {
 
     @Test
     fun corruptRegistry_isBackedUpAndPreservesInstalledDirectories() = runTest {
-        installValid()
+        installAndEnable()
         registryFile.writeText("{ not json")
         val restarted = newManager().also { it.ensureLoaded() }
         assertTrue(restarted.plugins.value.isEmpty())
@@ -515,7 +529,7 @@ class PluginManagerTest {
 
     @Test
     fun uninstall_nestedLinks_preservesExternalTargetsAndRemovesDanglingLinks() = runTest {
-        installValid()
+        installAndEnable()
         val external = externalTarget()
         link(File(root, "installed/community.demo-kit/node_modules/external"), external)
         link(File(manager.dataDirFor(PluginFixtures.PLUGIN_ID), "external"), external)
@@ -530,7 +544,7 @@ class PluginManagerTest {
 
     @Test
     fun uninstall_directoryLinks_removesOnlyLinks() = runTest {
-        installValid()
+        installAndEnable()
         val installed = File(root, "installed/community.demo-kit")
         val externalPackage = File(tmp.root, "external-package")
         Files.move(installed.toPath(), externalPackage.toPath())
@@ -549,7 +563,7 @@ class PluginManagerTest {
 
     @Test
     fun uninstall_cleanupFailure_reportsFalseButKeepsPublishedStateConsistentWithRegistry() = runTest {
-        installValid()
+        installAndEnable()
         val external = externalTarget()
         val data = File(external, PluginFixtures.PLUGIN_ID).apply { mkdirs() }
         File(data, "keep.txt").writeText("plugin data")
@@ -564,7 +578,7 @@ class PluginManagerTest {
 
     @Test
     fun reinstallAfterFailedUninstall_requiresResidualDataCleanup() = runTest {
-        installValid()
+        installAndEnable()
         val external = externalTarget()
         val residualData = File(external, PluginFixtures.PLUGIN_ID).apply { mkdirs() }
         File(residualData, "secret.txt").writeText("old data")
@@ -601,7 +615,7 @@ class PluginManagerTest {
 
     @Test
     fun startup_cleanupLinksInStagingBackupsAndOrphans_preservesExternalContents() = runTest {
-        installValid()
+        installAndEnable()
         val external = externalTarget()
         val staging = File(root, "staging")
         assertTrue(staging.delete())
@@ -659,7 +673,7 @@ class PluginManagerTest {
 
     @Test
     fun replacingPackage_cleansOldDependenciesWithoutFollowingLinks() = runTest {
-        installValid()
+        installAndEnable()
         val external = externalTarget()
         link(File(root, "installed/community.demo-kit/node_modules/external"), external)
         val replacement = previewOf(PluginFixtures.validPackage(manifest = PluginFixtures.manifest(version = "1.1.0")))
@@ -854,7 +868,7 @@ class PluginManagerTest {
 
     @Test
     fun transactionBeforeFirstMove_keepsCurrentInstallation() = runTest {
-        installValid()
+        installAndEnable()
         val store = PluginRegistryStore(registryFile)
         store.saveInstallTransaction(PluginInstallTransaction(PluginFixtures.PLUGIN_ID, "not-committed", true))
 
@@ -884,7 +898,7 @@ class PluginManagerTest {
 
     @Test
     fun interruptedNewInstall_afterRegistryCommit_preservesPackage() = runTest {
-        installValid()
+        installAndEnable()
         val record = manager.plugins.value.single().record
         val store = PluginRegistryStore(registryFile)
         store.saveInstallTransaction(PluginInstallTransaction(record.id, record.installRevision!!, false))
@@ -898,7 +912,7 @@ class PluginManagerTest {
 
     @Test
     fun committedInstall_cleanupFailure_doesNotRollbackAndIsRetriedOnRestart() = runTest {
-        installValid()
+        installAndEnable()
         val replacement = previewOf(PluginFixtures.validPackage(manifest = PluginFixtures.manifest(version = "1.1.0")))
         val failingStore = spyk(PluginRegistryStore(registryFile))
         every { failingStore.clearInstallTransaction() } throws IOException("cleanup failed")
@@ -924,7 +938,7 @@ class PluginManagerTest {
 
     @Test
     fun unreadableTransaction_preservesBackupsAndOrphansForRetry() = runTest {
-        installValid()
+        installAndEnable()
         val backup = File(root, "installed/community.demo-kit.replaced")
         val orphan = File(root, "installed/community.orphan").apply { mkdirs() }
         Files.move(File(root, "installed/community.demo-kit").toPath(), backup.toPath())
@@ -941,7 +955,7 @@ class PluginManagerTest {
 
     @Test
     fun legacyRegistryWithoutRevision_loadsAndCanBeReinstalled() = runTest {
-        installValid()
+        installAndEnable()
         val record = manager.plugins.value.single().record
         registryFile.writeText("""
             {"schema":4,"plugins":[{
@@ -963,7 +977,7 @@ class PluginManagerTest {
 
     @Test
     fun legacySameManifestReplacement_withoutTransaction_prefersBackup() = runTest {
-        installValid()
+        installAndEnable()
         val installed = File(root, "installed/community.demo-kit")
         val backup = File(root, "installed/community.demo-kit.replaced")
         Files.move(installed.toPath(), backup.toPath())
@@ -978,7 +992,7 @@ class PluginManagerTest {
 
     @Test
     fun interruptedUpgrade_afterMovingOldBeforeMovingNew_restoresBackup() = runTest {
-        installValid()
+        installAndEnable()
         val installed = File(root, "installed/community.demo-kit")
         val backup = File(root, "installed/community.demo-kit.replaced")
         val store = PluginRegistryStore(registryFile)
@@ -995,7 +1009,7 @@ class PluginManagerTest {
 
     @Test
     fun interruptedInstall_restoresReplacedDirectory() = runTest {
-        installValid()
+        installAndEnable()
         val installed = File(root, "installed/community.demo-kit")
         val backup = File(root, "installed/community.demo-kit.replaced")
         assertTrue(installed.renameTo(backup))
