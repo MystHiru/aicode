@@ -740,7 +740,7 @@ class BackupManagerImpl @Inject constructor(
         if (meta.includesAppSettings) {
             meta.themeMode?.let { themeSettingsRepository.restore(it) }
             themeSettingsRepository.restoreColors(meta.themePresetId, meta.dynamicColorEnabled)
-            themeSettingsRepository.restoreAppearance(meta.appearance)
+            meta.appearance?.let { themeSettingsRepository.restoreAppearance(it) }
             meta.petOverlayEnabled?.let { petOverlaySettingsRepository.setEnabled(it) }
             keepaliveSettingsRepository.restore(meta.keepaliveEnabled)
             liveNotificationSettingsRepository.restore(meta.liveNotificationEnabled)

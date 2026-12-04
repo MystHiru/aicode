@@ -109,6 +109,7 @@ import compose.icons.feathericons.Code
 import compose.icons.feathericons.Cpu
 import compose.icons.feathericons.Download
 import compose.icons.feathericons.Github
+import compose.icons.feathericons.Image
 import compose.icons.feathericons.MessageSquare
 import compose.icons.feathericons.Monitor
 import compose.icons.feathericons.Package
@@ -576,6 +577,7 @@ private fun PluginRow(
 ) {
     val version = plugin.manifest?.version?.toString() ?: plugin.record.version
     val publisher = plugin.manifest?.publisher
+    val themeCategory = if (plugin.record.hasThemes) stringResource(R.string.plugin_theme_contribution_title) else null
     val switchEnabled = plugin.status == PluginStatus.OK
 
     Row(

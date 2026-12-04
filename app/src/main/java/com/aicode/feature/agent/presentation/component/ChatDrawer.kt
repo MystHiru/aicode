@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
+import com.aicode.core.theme.ThemeIcon
 import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.FloatingSelectionBar
 import com.aicode.core.ui.SegmentedTabs
@@ -432,6 +433,7 @@ fun ChatDrawerContent(
                 SettingsGroup {
                     SettingsRow(
                         icon = FeatherIcons.Globe,
+                        iconKey = "navigation.browser",
                         title = stringResource(R.string.browser_title),
                         onClick = onNavigateToBrowser
                     )
@@ -442,6 +444,7 @@ fun ChatDrawerContent(
         SettingsGroup {
             SettingsRow(
                 icon = FeatherIcons.Settings,
+                iconKey = "navigation.settings",
                 title = stringResource(R.string.chat_settings),
                 onClick = onNavigateToSettings,
                 modifier = Modifier.onboardingTarget(OnboardingStep.ENTER_SETTINGS)
@@ -988,11 +991,13 @@ private fun ChatSearchField(
         query = query,
         onQueryChange = onQueryChange,
         placeholder = stringResource(R.string.chat_search_hint),
+        iconKey = "drawer.search",
         modifier = Modifier.fillMaxWidth(),
         trailing = if (query.isEmpty()) null else {
             {
                 IconButton(onClick = onClear, modifier = Modifier.size(24.dp)) {
-                    Icon(
+                    ThemeIcon(
+                        key = "drawer.clearSearch",
                         imageVector = FeatherIcons.X,
                         contentDescription = stringResource(R.string.chat_search_clear),
                         modifier = Modifier.size(16.dp),
@@ -1234,7 +1239,8 @@ private fun FileBrowserTab(
                 onClick = { localFolderLauncher.launch(null) },
                 modifier = Modifier.size(32.dp)
             ) {
-                Icon(
+                ThemeIcon(
+                    key = "drawer.addFolder",
                     imageVector = FeatherIcons.Plus,
                     contentDescription = stringResource(R.string.file_browser_add_folder),
                     modifier = Modifier.size(16.dp),
@@ -1245,7 +1251,8 @@ private fun FileBrowserTab(
                 onClick = onRefresh,
                 modifier = Modifier.size(32.dp)
             ) {
-                Icon(
+                ThemeIcon(
+                    key = "drawer.refreshFiles",
                     imageVector = FeatherIcons.RefreshCw,
                     contentDescription = stringResource(R.string.file_browser_refresh),
                     modifier = Modifier.size(16.dp),

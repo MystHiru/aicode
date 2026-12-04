@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,6 +41,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +67,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -139,9 +143,10 @@ import com.aicode.feature.onboarding.presentation.OnboardingOverlay
 import com.aicode.feature.onboarding.presentation.OnboardingTargetRegistry
 import com.aicode.feature.settings.data.repository.KeepaliveSettingsRepository
 import com.aicode.feature.settings.data.repository.AppThemeMode
-import com.aicode.feature.settings.data.repository.BackgroundSettingsRepository
+import com.aicode.feature.settings.data.repository.AppearanceConfiguration
 import com.aicode.feature.settings.data.repository.ScreenOnSettingsRepository
-import com.aicode.feature.settings.data.repository.ThemeSettingsRepository
+import com.aicode.feature.settings.data.repository.BackgroundSettingsRepository
+import com.aicode.feature.settings.data.repository.ThemePackRepository
 import com.aicode.feature.settings.presentation.SettingsViewModel
 import com.aicode.feature.settings.presentation.FetchState
 import com.aicode.feature.settings.presentation.UpdateCheckUiState
@@ -162,12 +167,15 @@ import com.aicode.feature.workspace.presentation.WorkspaceViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import javax.inject.Inject
 import com.aicode.R
 
@@ -179,10 +187,13 @@ class MainActivity : ComponentActivity() {
     lateinit var keepaliveSettings: KeepaliveSettingsRepository
 
     @Inject
-    lateinit var themeSettings: ThemeSettingsRepository
+    lateinit var themeSettings: com.aicode.feature.settings.data.repository.ThemeSettingsRepository
 
     @Inject
-    lateinit var backgroundSettings: BackgroundSettingsRepository
+    lateinit var backgroundSettings: com.aicode.feature.settings.data.repository.BackgroundSettingsRepository
+
+    @Inject
+    lateinit var themePacks: ThemePackRepository
 
     /** 可选悬浮窗：冷启动时若已开启且已授权，补起前台服务。 */
     @Inject
@@ -307,6 +318,15 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 30) {
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         }
+        val decor = window.decorView
+        var appearanceReady = false
+        // 已选外观就绪前保留系统启动窗口，避免先绘制默认图标。
+        decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (appearanceReady) decor.viewTreeObserver.removeOnPreDrawListener(this)
+                return appearanceReady
+            }
+        })
         setContent {
             val themeMode by themeSettings.themeModeFlow.collectAsStateWithLifecycle(initialValue = AppThemeMode.AUTO)
             val themePresetId by themeSettings.themePresetIdFlow.collectAsStateWithLifecycle(initialValue = null)
@@ -348,8 +368,14 @@ class MainActivity : ComponentActivity() {
                 AppThemeMode.DARK -> true
                 AppThemeMode.LIGHT -> false
             }
+            val configuration = LocalConfiguration.current
+            val density = LocalDensity.current
+            val widthDp = configuration.screenWidthDp
+            val screenWidth = with(density) { widthDp.dp.roundToPx() }
+            val screenHeight = with(density) { configuration.screenHeightDp.dp.roundToPx() }
             val view = LocalView.current
             SideEffect {
+                appearanceReady = true
                 currentDarkTheme = darkTheme
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = if (touchLockActive) false else !darkTheme
@@ -1867,33 +1893,6 @@ private val INSTALLABLE_APK_EXTS = setOf("apk", "apks", "xapk")
  * 全局背景图。单独成 composable，拖拽插件弹层时只有这一层跟随矩形重绘，
  * 不带动整棵导航树重组。
  */
-@Composable
-private fun BackgroundImageOverlay(path: String?, imageAlpha: Float) {
-    val imagePath = path ?: return
-    if (imageAlpha <= 0f) return
-    val overlayState by PluginOverlayController.state.collectAsStateWithLifecycle()
-    if (overlayState.suppressBackground) return
-    val screen = LocalView.current
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, imagePath) {
-        value = kotlinx.coroutines.withContext(Dispatchers.IO) {
-            decodeBackgroundBitmap(
-                imagePath,
-                screen.width.coerceAtLeast(1),
-                screen.height.coerceAtLeast(1)
-            )
-        }
-    }
-    bitmap?.let {
-        Image(
-            bitmap = it,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .backgroundWithOverlayHoles(overlayState.bounds, imageAlpha)
-        )
-    }
-}
 
 /**
  * 画背景图时在插件弹层区域挖洞：弹层矩形内不绘制背景图，其余区域保持原样。
@@ -1941,4 +1940,32 @@ internal fun splitPathAndLine(path: String): Pair<String, Int> {
     val cleaned = path.substringBefore('#').trim()
     val m = TRAILING_LINE.find(cleaned) ?: return cleaned to 0
     return m.groupValues[1] to (m.groupValues[2].toIntOrNull() ?: 0)
+}
+
+@Composable
+private fun BackgroundImageOverlay(path: String?, imageAlpha: Float) {
+    val imagePath = path ?: return
+    if (imageAlpha <= 0f) return
+    val overlayState by PluginOverlayController.state.collectAsStateWithLifecycle()
+    if (overlayState.suppressBackground) return
+    val screen = LocalView.current
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, imagePath) {
+        value = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            decodeBackgroundBitmap(
+                imagePath,
+                screen.width.coerceAtLeast(1),
+                screen.height.coerceAtLeast(1)
+            )
+        }
+    }
+    bitmap?.let {
+        Image(
+            bitmap = it,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .backgroundWithOverlayHoles(overlayState.bounds, imageAlpha)
+        )
+    }
 }

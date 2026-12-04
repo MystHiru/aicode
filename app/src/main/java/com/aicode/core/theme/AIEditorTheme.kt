@@ -350,16 +350,20 @@ fun AIEditorTheme(
     dynamicColor: Boolean = false,
     appearance: AppearanceOptions = AppearanceOptions(),
     backgroundActive: Boolean = false,
+    packedColors: ThemePackApp? = null,
+    icons: ThemeIconSet = ThemeIconSet(),
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
     // 圆角 token 跟随界面样式：业务代码里的 Radius.* 才能跟着一起变大。
     Radius.style = appearance.uiStyle
-    val themeColors = remember(darkTheme, preset, dynamicColor, context) {
+    val themeColors = remember(darkTheme, preset, dynamicColor, packedColors, context) {
         if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val dynamicScheme =
                 if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             deriveDynamicThemeColors(dynamicScheme, darkTheme)
+        } else if (packedColors != null) {
+            deriveThemeColors((if (darkTheme) packedColors.dark else packedColors.light).toSeed(), darkTheme)
         } else if (darkTheme) {
             preset.dark
         } else {
@@ -429,6 +433,7 @@ fun AIEditorTheme(
     CompositionLocalProvider(
         LocalAppSemanticColors provides semanticColors,
         LocalUiStyle provides appearance.uiStyle,
+        LocalThemeIcons provides icons,
         LocalBackgroundScrimColor provides themeColors.colorScheme.background
     ) {
         CompositionLocalProvider(LocalDensity provides scaledDensity) {

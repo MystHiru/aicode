@@ -55,6 +55,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aicode.core.theme.AppThemePreset
+import com.aicode.core.theme.ThemePackSlot
 import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.isDynamicColorSupported
 import com.aicode.core.theme.semanticColors
@@ -137,6 +140,7 @@ import com.aicode.feature.plugin.presentation.displayName
 import com.aicode.feature.workspace.domain.model.Workspace
 import com.aicode.feature.workspace.domain.model.WorkspaceRef
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Activity
 import compose.icons.feathericons.Archive
@@ -409,6 +413,20 @@ internal fun SettingsScreen(
         ) section = SettingsSection.Teams
     }
     var logReturnSection by remember { mutableStateOf(SettingsSection.Menu) }
+    var showResetAppearance by rememberSaveable { mutableStateOf(false) }
+    var appearanceBusy by remember { mutableStateOf(false) }
+    val appearanceScope = rememberCoroutineScope()
+    fun updateAppearance(errorRes: Int = R.string.appearance_pack_apply_failed, action: suspend () -> Boolean) {
+        if (appearanceBusy) return
+        appearanceBusy = true
+        appearanceScope.launch {
+            try {
+                if (!action()) Toast.makeText(context, errorRes, Toast.LENGTH_SHORT).show()
+            } finally {
+                appearanceBusy = false
+            }
+        }
+    }
     // 各列表页的多选状态：顶栏「多选」开关在本页 Scaffold 里，所以状态必须提到这里统一持有。
     // 用普通 map（非 snapshot）新建容器，避免在组合期写快照状态；Compose 状态在 ListSelectionState 内部。
     val listSelections = remember { mutableMapOf<SettingsSection, ListSelectionState>() }
@@ -618,7 +636,6 @@ internal fun SettingsScreen(
     var showContainerAddSheet by remember { mutableStateOf(false) }
     var showContainerAnnouncement by remember { mutableStateOf(false) }
     var showImageSourceSheet by remember { mutableStateOf(false) }
-    var showThemeSheet by remember { mutableStateOf(false) }
     var showBackgroundSheet by remember { mutableStateOf(false) }
     var showPetSheet by remember { mutableStateOf(false) }
     var showLanguageSheet by remember { mutableStateOf(false) }
@@ -657,8 +674,8 @@ internal fun SettingsScreen(
     }
 
     // 有上一层时系统返回键先回上一层；没有则交还给上层导航。
-    BackHandler(enabled = parentSection != null) {
-        parentSection?.let { section = it }
+    BackHandler(enabled = parentSection != null || appearanceBusy) {
+        if (!appearanceBusy) parentSection?.let { section = it }
     }
 
     // settingsViewModel 为 Activity 级共享实例，每次进入设置页重新扫描技能，反映磁盘增删改。
@@ -747,13 +764,11 @@ internal fun SettingsScreen(
             themeMode = themeMode,
             themePresetId = themePresetId,
             dynamicColorEnabled = dynamicColorEnabled,
-            appearance = appearance,
             onOpenAppearance = { section = SettingsSection.Appearance },
             terminalSettings = terminalSettings,
             currentLanguageDisplayName = currentLanguageDisplayName,
             backgroundImagePath = backgroundImagePath,
             backgroundAlpha = backgroundAlpha,
-            onOpenThemeSheet = { showThemeSheet = true },
             onOpenTerminalSettingsSheet = { showTerminalSettingsSheet = true },
             onOpenBackgroundSheet = { showBackgroundSheet = true },
             onOpenPetSheet = { showPetSheet = true },
@@ -761,17 +776,18 @@ internal fun SettingsScreen(
             onTogglePetOverlay = { viewModel.setPetOverlayEnabled(it) },
             onOpenLanguageSheet = { showLanguageSheet = true },
             onOpenManual = {
-                context.startActivity(
-                    Intent(Intent.ACTION_VIEW, Uri.parse(USER_GUIDE_DOCS_URL))
-                )
+                if (!appearanceBusy) context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(USER_GUIDE_DOCS_URL)))
             },
-            onRerunOnboarding = onRerunOnboarding,
+            onRerunOnboarding = { if (!appearanceBusy) onRerunOnboarding() },
             pluginPages = pluginPages,
             onOpenPluginPage = { page ->
-                activePluginPage = page
-                section = SettingsSection.PluginPage
+                if (!appearanceBusy) {
+                    activePluginPage = page
+                    section = SettingsSection.PluginPage
+                }
             },
-            onOpen = {
+            onOpen = open@{
+                if (appearanceBusy) return@open
                 if (it == SettingsSection.Log) {
                     logReturnSection = SettingsSection.Menu
                     viewModel.refreshLogs(filterServerName = null)
@@ -798,7 +814,7 @@ internal fun SettingsScreen(
                         titleContentColor = MaterialTheme.colorScheme.onBackground
                     ),
                     navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
+                        IconButton(onClick = onNavigateBack, enabled = !appearanceBusy) {
                             Icon(
                                 FeatherIcons.ArrowLeft,
                                 contentDescription = stringResource(R.string.common_back)
@@ -1073,10 +1089,13 @@ internal fun SettingsScreen(
                 navigationIcon = {
                     // 大屏一级分区页不给返回箭头：左栏菜单随时可切，退出设置的入口在左栏顶部。
                     if (!expanded || parentSection != null) {
-                        IconButton(onClick = {
-                            val parent = parentSection
-                            if (parent != null) section = parent else onNavigateBack()
-                        }) {
+                        IconButton(
+                            enabled = !appearanceBusy,
+                            onClick = {
+                                val parent = parentSection
+                                if (parent != null) section = parent else onNavigateBack()
+                            }
+                        ) {
                             Icon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
                         }
                     }
@@ -1485,6 +1504,7 @@ internal fun SettingsScreen(
             when (current) {
                 // 大屏菜单已常驻左栏，右栏在没选中分区时给个占位提示
                 SettingsSection.Menu -> if (expanded) SettingsDetailPlaceholder() else menuBody()
+                SettingsSection.Appearance -> AppearanceSettingsSection(viewModel = viewModel)
                 SettingsSection.General -> GeneralSettingsSection(
                     autoRemoveStaleModels = autoRemoveStaleModels,
                     onToggleAutoRemoveStaleModels = { viewModel.setAutoRemoveStaleModels(it) },
@@ -1741,7 +1761,6 @@ internal fun SettingsScreen(
                     onLoadAiDetail = { viewModel.loadAiBlockDetail(it) },
                     onRefresh = { viewModel.refreshLogs(silent = true) }
                 )
-                SettingsSection.Appearance -> AppearanceSettingsSection(viewModel = viewModel)
                 SettingsSection.Permissions -> PermissionsSection(
                     projectName = currentProjectName,
                     projectRules = projectRules,
@@ -2116,18 +2135,6 @@ internal fun SettingsScreen(
         )
     }
 
-    if (showThemeSheet) {
-        ThemeSelectionSheet(
-            selected = themeMode,
-            selectedPresetId = themePresetId,
-            dynamicColorEnabled = dynamicColorEnabled,
-            onSelected = { viewModel.setThemeMode(it) },
-            onPresetSelected = { viewModel.setThemePreset(it) },
-            onDynamicColorChanged = { viewModel.setDynamicColorEnabled(it) },
-            onDismiss = { showThemeSheet = false }
-        )
-    }
-
     if (showTerminalSettingsSheet) {
         TerminalSettingsSheet(
             settings = terminalSettings,
@@ -2181,6 +2188,7 @@ internal fun SettingsScreen(
             onDismiss = { showImageSourceSheet = false }
         )
     }
+
 
     if (showResetTokenStats) {
         AlertDialog(
@@ -2530,13 +2538,12 @@ internal fun SettingsMenu(
     themeMode: AppThemeMode,
     themePresetId: String?,
     dynamicColorEnabled: Boolean,
-    appearance: com.aicode.core.theme.AppearanceOptions,
+    appearance: com.aicode.core.theme.AppearanceOptions = com.aicode.core.theme.AppearanceOptions(),
     onOpenAppearance: () -> Unit,
     terminalSettings: TerminalSettings,
     currentLanguageDisplayName: String,
     backgroundImagePath: String?,
     backgroundAlpha: Float,
-    onOpenThemeSheet: () -> Unit,
     onOpenTerminalSettingsSheet: () -> Unit,
     onOpenBackgroundSheet: () -> Unit,
     onOpenPetSheet: () -> Unit,
@@ -2563,14 +2570,16 @@ internal fun SettingsMenu(
         SettingsGroup {
             SettingsRow(
                 icon = FeatherIcons.Sliders,
+                iconKey = "settings.general",
                 title = stringResource(SettingsSection.General.titleRes),
                 onClick = { onOpen(SettingsSection.General) }
             )
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.Moon,
-                title = stringResource(R.string.settings_theme_title),
-                onClick = onOpenThemeSheet,
+                iconKey = "settings.appearance",
+                title = stringResource(SettingsSection.Appearance.titleRes),
+                onClick = { onOpen(SettingsSection.Appearance) },
                 trailing = {
                     val colorLabel = if (dynamicColorEnabled && isDynamicColorSupported) {
                         stringResource(R.string.theme_dynamic_color)
@@ -2614,11 +2623,12 @@ internal fun SettingsMenu(
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.Terminal,
+                iconKey = "settings.terminal",
                 title = stringResource(R.string.terminal_settings_title),
                 onClick = onOpenTerminalSettingsSheet,
                 trailing = {
                     Text(
-                        text = stringResource(terminalSettings.theme.nameRes),
+                        text = terminalSettings.packThemeName ?: stringResource(terminalSettings.theme.nameRes),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.semanticColors.subtleText
                     )
@@ -2627,6 +2637,7 @@ internal fun SettingsMenu(
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.Image,
+                iconKey = "settings.background",
                 title = stringResource(R.string.settings_background_image),
                 onClick = onOpenBackgroundSheet,
                 trailing = {
@@ -2641,6 +2652,7 @@ internal fun SettingsMenu(
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.Globe,
+                iconKey = "settings.language",
                 title = stringResource(R.string.settings_language),
                 onClick = onOpenLanguageSheet,
                 trailing = {
@@ -2659,6 +2671,7 @@ internal fun SettingsMenu(
         SettingsGroup {
             SettingsRow(
                 icon = FeatherIcons.Cloud,
+                iconKey = "settings.providers",
                 title = stringResource(SettingsSection.Providers.titleRes),
                 onClick = { onOpen(SettingsSection.Providers) },
                 modifier = Modifier.onboardingTarget(OnboardingStep.CONFIG_PROVIDER)
@@ -2666,18 +2679,21 @@ internal fun SettingsMenu(
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.Cpu,
+                iconKey = "settings.defaultModels",
                 title = stringResource(SettingsSection.DefaultModels.titleRes),
                 onClick = { onOpen(SettingsSection.DefaultModels) }
             )
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.Box,
+                iconKey = "settings.mcp",
                 title = stringResource(SettingsSection.Mcp.titleRes),
                 onClick = { onOpen(SettingsSection.Mcp) }
             )
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.Book,
+                iconKey = "settings.skills",
                 title = stringResource(SettingsSection.Skills.titleRes),
                 onClick = { onOpen(SettingsSection.Skills) }
             )
@@ -2690,6 +2706,7 @@ internal fun SettingsMenu(
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.Package,
+                iconKey = "settings.plugins",
                 title = stringResource(SettingsSection.Plugins.titleRes),
                 onClick = { onOpen(SettingsSection.Plugins) },
                 trailing = {
@@ -2703,6 +2720,7 @@ internal fun SettingsMenu(
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.MessageSquare,
+                iconKey = "settings.prompts",
                 title = stringResource(SettingsSection.Prompts.titleRes),
                 onClick = { onOpen(SettingsSection.Prompts) }
             )
@@ -2732,6 +2750,7 @@ internal fun SettingsMenu(
         SettingsGroup {
             SettingsRow(
                 icon = FeatherIcons.HardDrive,
+                iconKey = "settings.container",
                 title = stringResource(SettingsSection.Container.titleRes),
                 onClick = { onOpen(SettingsSection.Container) }
             )
@@ -2744,6 +2763,7 @@ internal fun SettingsMenu(
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.Server,
+                iconKey = "settings.remoteServers",
                 title = stringResource(SettingsSection.RemoteServers.titleRes),
                 onClick = { onOpen(SettingsSection.RemoteServers) }
             )
@@ -2755,18 +2775,21 @@ internal fun SettingsMenu(
         SettingsGroup {
             SettingsRow(
                 icon = FeatherIcons.Lock,
+                iconKey = "settings.permissions",
                 title = stringResource(SettingsSection.Permissions.titleRes),
                 onClick = { onOpen(SettingsSection.Permissions) }
             )
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.Shield,
+                iconKey = "settings.appPermissions",
                 title = stringResource(SettingsSection.AppPermissions.titleRes),
                 onClick = { onOpen(SettingsSection.AppPermissions) }
             )
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.RefreshCw,
+                iconKey = "settings.backgroundRun",
                 title = stringResource(SettingsSection.BackgroundRun.titleRes),
                 onClick = { onOpen(SettingsSection.BackgroundRun) }
             )
@@ -2784,24 +2807,28 @@ internal fun SettingsMenu(
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.BarChart2,
+                iconKey = "settings.tokenStats",
                 title = stringResource(SettingsSection.TokenStats.titleRes),
                 onClick = { onOpen(SettingsSection.TokenStats) }
             )
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.PieChart,
+                iconKey = "settings.storage",
                 title = stringResource(SettingsSection.Storage.titleRes),
                 onClick = { onOpen(SettingsSection.Storage) }
             )
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.Save,
+                iconKey = "settings.backup",
                 title = stringResource(SettingsSection.Backup.titleRes),
                 onClick = { onOpen(SettingsSection.Backup) }
             )
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.FileText,
+                iconKey = "settings.log",
                 title = stringResource(SettingsSection.Log.titleRes),
                 onClick = { onOpen(SettingsSection.Log) }
             )
@@ -2813,24 +2840,28 @@ internal fun SettingsMenu(
         SettingsGroup {
             SettingsRow(
                 icon = FeatherIcons.BookOpen,
+                iconKey = "settings.userGuide",
                 title = stringResource(R.string.settings_user_guide),
                 onClick = onOpenManual
             )
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.Zap,
+                iconKey = "settings.onboarding",
                 title = stringResource(R.string.settings_rerun_onboarding),
                 onClick = onRerunOnboarding
             )
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.Heart,
+                iconKey = "settings.sponsor",
                 title = stringResource(SettingsSection.Sponsor.titleRes),
                 onClick = { onOpen(SettingsSection.Sponsor) }
             )
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.Info,
+                iconKey = "settings.about",
                 title = stringResource(SettingsSection.About.titleRes),
                 onClick = { onOpen(SettingsSection.About) }
             )
