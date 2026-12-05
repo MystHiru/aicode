@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -104,6 +106,14 @@ internal fun PluginStoreSection(
     val languageTag = currentLanguageTag()
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedSourceId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
+    val availableTags = remember(state.items) {
+        val present = state.items.flatMap { it.plugin.tags }.toSet()
+        PluginTags.ORDER.filter { it in present }
+    }
+    LaunchedEffect(availableTags, selectedTag) {
+        selectedTag?.let { if (it !in availableTags) selectedTag = null }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.refreshResult.collect { failed ->
@@ -121,19 +131,20 @@ internal fun PluginStoreSection(
         selectedSourceId?.takeIf { id -> state.sources.any { it.id == id } }
     }
     // 按索引来源分组：官方、Vanta、自定义来源各自成组，同一插件在不同来源分别出现。
-    val sourceGroups = remember(state.items, state.sources, searchQuery, languageTag, effectiveSourceId) {
+    val sourceGroups = remember(state.items, state.sources, searchQuery, languageTag, effectiveSourceId, selectedTag) {
         val query = searchQuery.trim().lowercase()
+        val base = state.items
         val filtered = if (query.isEmpty()) {
-            state.items
+            base
         } else {
-            state.items.filter { item ->
+            base.filter { item ->
                 item.plugin.name.resolve(languageTag).lowercase().contains(query) ||
                     item.plugin.id.lowercase().contains(query) ||
                     item.plugin.author.lowercase().contains(query) ||
                     item.source.name.lowercase().contains(query) ||
                     item.plugin.description.resolve(languageTag).lowercase().contains(query)
             }
-        }
+        }.let { items -> selectedTag?.let { tag -> items.filter { tag in it.plugin.tags } } ?: items }
         val bySource = filtered.groupBy { it.source.id }
         state.sources.mapNotNull { source ->
             bySource[source.id]?.takeIf { it.isNotEmpty() }?.let { source to it }
@@ -223,6 +234,15 @@ internal fun PluginStoreSection(
                                 sources = state.sources,
                                 selectedId = effectiveSourceId,
                                 onSelect = { selectedSourceId = it }
+                            )
+                        }
+                    }
+                    if (availableTags.isNotEmpty()) {
+                        item(key = "tag-filter", contentType = "tag-filter") {
+                            PluginTagFilterRow(
+                                tags = availableTags,
+                                selected = selectedTag,
+                                onSelect = { selectedTag = it }
                             )
                         }
                     }
@@ -427,6 +447,55 @@ private fun StoreSourceHeader(
             text = stringResource(R.string.plugins_store_group_count, count),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/** 标签筛选：与来源筛选并列，全部 + 当前条目的标签集合。 */
+@Composable
+private fun PluginTagFilterRow(
+    tags: List<String>,
+    selected: String?,
+    onSelect: (String?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+    ) {
+        item(key = "all") {
+            PluginTagChip(
+                text = stringResource(R.string.plugins_store_tag_all),
+                selected = selected == null,
+                onClick = { onSelect(null) }
+            )
+        }
+        items(tags, key = { it }) { tag ->
+            PluginTagChip(
+                text = pluginTagLabel(tag),
+                selected = selected == tag,
+                onClick = { onSelect(if (selected == tag) null else tag) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PluginTagChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(Radius.pill),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer
+        else MaterialTheme.semanticColors.capsuleSurface,
+        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+        else MaterialTheme.colorScheme.onSurfaceVariant
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
         )
     }
 }
