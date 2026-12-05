@@ -373,6 +373,20 @@ class MainActivity : ComponentActivity() {
             val widthDp = configuration.screenWidthDp
             val screenWidth = with(density) { widthDp.dp.roundToPx() }
             val screenHeight = with(density) { configuration.screenHeightDp.dp.roundToPx() }
+            // 主题包：只解析运行所需的展示资源，不改动背景/壁纸这条链路。
+            val themePackState by produceState<Pair<com.aicode.core.theme.ThemePackApp?, com.aicode.core.theme.ThemeIconSet>?>(
+                initialValue = null,
+                darkTheme,
+                widthDp
+            ) {
+                themePacks.appearanceFlow.collectLatest { settings ->
+                    val app = settings.selection.packs[com.aicode.core.theme.ThemePackSlot.APP]?.spec?.app
+                    val icons = withContext(Dispatchers.IO) {
+                        themePacks.startupIconSet(settings.selection, darkTheme, widthDp)
+                    }
+                    value = app to icons
+                }
+            }
             val view = LocalView.current
             SideEffect {
                 appearanceReady = true
@@ -408,7 +422,9 @@ class MainActivity : ComponentActivity() {
                     pureBlack = pureBlack,
                     interfaceScale = interfaceScale
                 ),
-                backgroundActive = bgActive
+                backgroundActive = bgActive,
+                packedColors = themePackState?.first,
+                icons = themePackState?.second ?: com.aicode.core.theme.ThemeIconSet()
             ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
