@@ -431,6 +431,27 @@ private fun StoreSourceHeader(
     }
 }
 
+@Composable
+private fun pluginTagLabel(tag: String): String = when (tag) {
+    PluginTags.PROVIDER -> stringResource(R.string.plugins_store_tag_provider)
+    PluginTags.TOOL -> stringResource(R.string.plugins_store_tag_tool)
+    PluginTags.SKILL -> stringResource(R.string.plugins_store_tag_skill)
+    PluginTags.AGENT -> stringResource(R.string.plugins_store_tag_agent)
+    PluginTags.MCP -> stringResource(R.string.plugins_store_tag_mcp)
+    PluginTags.UI -> stringResource(R.string.plugins_store_tag_ui)
+    PluginTags.INTEGRATION -> stringResource(R.string.plugins_store_tag_integration)
+    PluginTags.EDITOR -> stringResource(R.string.plugins_store_tag_editor)
+    PluginTags.OTHER -> stringResource(R.string.plugins_store_tag_other)
+    else -> tag
+}
+
+@Composable
+private fun pluginTagText(tags: List<String>): String {
+    val labels = mutableListOf<String>()
+    for (tag in tags) labels += pluginTagLabel(tag)
+    return labels.joinToString(" · ")
+}
+
 /** 商店列表与已安装列表同版式：图标 + 名称 + 描述；商店不需要开关，点击进入独立详情页。 */
 @Composable
 private fun StorePluginRow(

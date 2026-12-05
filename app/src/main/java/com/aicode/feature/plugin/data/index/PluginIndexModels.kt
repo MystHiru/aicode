@@ -99,9 +99,13 @@ object PluginTags {
     const val MCP = "mcp"
     const val UI = "ui"
     const val INTEGRATION = "integration"
+    const val EDITOR = "editor"
     const val OTHER = "other"
 
-    val ALL = setOf(PROVIDER, TOOL, SKILL, AGENT, MCP, UI, INTEGRATION, OTHER)
+    val ALL = setOf(PROVIDER, TOOL, SKILL, AGENT, MCP, UI, INTEGRATION, EDITOR, OTHER)
+
+    /** 商店筛选栏的固定展示顺序。 */
+    val ORDER = listOf(PROVIDER, TOOL, SKILL, AGENT, MCP, UI, INTEGRATION, EDITOR, OTHER)
 
     /**
      * 把索引里的标签收敛到本版本认识的集合：未知标签归入 [OTHER]。
