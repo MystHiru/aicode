@@ -199,8 +199,24 @@ data class AgentAttachment(
     val localPath: String,
     val mimeType: String,
     val sizeBytes: Long,
-    val isImage: Boolean
-)
+    val isImage: Boolean,
+    /** 外部会话历史附件：来源键、会话、消息与附件身份；仅用于按用户点击回读，不含路径。 */
+    val externalSourceKey: String? = null,
+    val externalPluginId: String? = null,
+    val externalSessionId: String? = null,
+    val externalMessageId: String? = null,
+    val externalAttachmentId: String? = null,
+    /** 加载该历史卡片时的外部会话选择令牌；会话切换/来源更新后旧卡片失效。 */
+    val externalSelectionToken: String? = null
+) {
+    val hasExternalSource: Boolean
+        get() = !externalSourceKey.isNullOrBlank() &&
+            !externalPluginId.isNullOrBlank() &&
+            !externalSessionId.isNullOrBlank() &&
+            !externalMessageId.isNullOrBlank() &&
+            !externalAttachmentId.isNullOrBlank() &&
+            !externalSelectionToken.isNullOrBlank()
+}
 
 private val VIDEO_EXTENSIONS = listOf(".mp4", ".webm", ".mkv", ".mov", ".m4v", ".3gp")
 private val HTML_EXTENSIONS = listOf(".html", ".htm")

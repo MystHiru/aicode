@@ -25,6 +25,7 @@ import com.aicode.feature.agent.domain.container.LinuxContainerEngine
 import com.aicode.feature.agent.domain.container.ExecutionBackendRegistry
 import com.aicode.feature.agent.domain.container.BackendExecutionContext
 import com.aicode.feature.agent.domain.workflow.SessionRef
+import com.aicode.feature.agent.domain.workflow.TurnAttachment
 import com.aicode.feature.agent.domain.workflow.TurnPersistence
 import com.aicode.feature.agent.domain.workflow.WorkflowTurnContext
 import com.aicode.feature.agent.domain.model.AgentContext
@@ -474,6 +475,10 @@ class AgentRunManager @Inject constructor(
                 context.getString(R.string.agent_stop_refusal)
             "model_context_window_exceeded" -> context.getString(R.string.agent_stop_context_exceeded)
             "input_budget_exceeded" -> context.getString(R.string.agent_input_budget_exceeded)
+            "PLUGIN_ATTACHMENTS_UNSUPPORTED" -> context.getString(R.string.chat_attachment_workflow_unsupported)
+            "ATTACHMENT_TOO_LARGE", "ATTACHMENT_TOO_MANY", "ATTACHMENT_EMPTY",
+            "ATTACHMENT_UNAVAILABLE", "ATTACHMENT_INVALID", "ATTACHMENT_BUSY", "ATTACHMENT_IO_ERROR" ->
+                context.getString(R.string.chat_attachment_plugin_failed)
             else -> null
         }
         return localized ?: event.error
@@ -1794,7 +1799,9 @@ class AgentRunManager @Inject constructor(
                     model = sessionEntity?.model,
                     workflowState = sessionEntity?.workflowState,
                     permissionMode = if (sessionDomain?.goalStatus == GoalStatus.ACTIVE) AgentMode.AUTO else mode,
-                    persistence = roomTurnPersistence(sessionId)
+                    persistence = roomTurnPersistence(sessionId),
+                    rawUserRequest = request,
+                    attachments = inputAttachments.map { it.toTurnAttachment() }
                 )
             )
 
@@ -2196,6 +2203,8 @@ class AgentRunManager @Inject constructor(
         sessionRef: SessionRef = SessionRef.External(owner = "plugin", opaqueId = externalSessionId),
         workspaceId: String? = null,
         backendId: String? = null,
+        inputImages: List<AgentImage> = emptyList(),
+        inputAttachments: List<AgentAttachment> = emptyList(),
         onCommittedEvent: suspend (AgentEvent) -> Unit = {},
         onFinished: suspend (succeeded: Boolean) -> Unit = {}
     ): Job {
@@ -2228,6 +2237,7 @@ class AgentRunManager @Inject constructor(
                         projectRoot = workspacePath,
                         language = null,
                         history = history,
+                        inputImages = inputImages,
                         sessionId = externalSessionId,
                         inputMessageId = UUID.randomUUID().toString(),
                         mode = mode,
@@ -2239,7 +2249,9 @@ class AgentRunManager @Inject constructor(
                             model = model,
                             workflowState = workflowState,
                             permissionMode = mode,
-                            persistence = externalTurnPersistence(onCommittedEvent)
+                            persistence = externalTurnPersistence(onCommittedEvent),
+                            rawUserRequest = request,
+                            attachments = inputAttachments.map { it.toTurnAttachment() }
                         )
                     )
                     val tools = toolRegistry.getAvailableTools()
@@ -2658,6 +2670,15 @@ class AgentRunManager @Inject constructor(
             else -> "text"
         }
     }
+
+    private fun AgentAttachment.toTurnAttachment(): TurnAttachment = TurnAttachment(
+        fileName = fileName,
+        containerPath = containerPath,
+        localPath = localPath,
+        mimeType = mimeType,
+        sizeBytes = sizeBytes,
+        isImage = isImage
+    )
 
     private companion object {
         const val TAG = "AgentRunManager"

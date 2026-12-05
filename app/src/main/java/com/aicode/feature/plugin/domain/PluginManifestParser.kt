@@ -68,11 +68,12 @@ object PluginManifestParser {
         "workspaceList", "workspaceCreate", "workspaceDelete", "workspaceSelect"
     )
     private val WORKFLOW_KEYS = setOf("id", "title", "description", "capabilities", "handlers")
-    private val WORKFLOW_CAPABILITY_KEYS = setOf("streaming", "tools", "compaction", "titleGeneration")
+    private val WORKFLOW_CAPABILITY_KEYS = setOf("streaming", "tools", "compaction", "titleGeneration", "attachments")
     private val WORKFLOW_HANDLER_KEYS = setOf("startTurn", "cancelTurn", "compact", "generateTitle")
     private val SESSION_KEYS = setOf("id", "title", "description", "handlers")
     private val SESSION_HANDLER_KEYS = setOf(
-        "refresh", "readMessages", "createSession", "deleteSession", "renameSession", "pinSession"
+        "refresh", "readMessages", "createSession", "deleteSession", "renameSession", "pinSession",
+        "watchMessages", "readAttachment"
     )
     private val SHIZUKU_KEYS = setOf("purpose")
     private val BACKUP_KEYS = setOf("purpose")
@@ -988,13 +989,15 @@ object PluginManifestParser {
             val tools = readBool("tools", true)
             val compaction = readBool("compaction", false)
             val titleGeneration = readBool("titleGeneration", false)
+            val attachments = readBool("attachments", false)
 
             return if (ok) {
                 PluginWorkflowCapabilitiesRef(
                     streaming = streaming,
                     tools = tools,
                     compaction = compaction,
-                    titleGeneration = titleGeneration
+                    titleGeneration = titleGeneration,
+                    attachments = attachments
                 )
             } else null
         }
@@ -1171,6 +1174,8 @@ object PluginManifestParser {
             val deleteSession = readOptionalHandler("deleteSession")
             val renameSession = readOptionalHandler("renameSession")
             val pinSession = readOptionalHandler("pinSession")
+            val watchMessages = readOptionalHandler("watchMessages")
+            val readAttachment = readOptionalHandler("readAttachment")
 
             return if (ok && readMessages != null) {
                 PluginExternalSessionHandlersRef(
@@ -1179,7 +1184,9 @@ object PluginManifestParser {
                     createSession = createSession,
                     deleteSession = deleteSession,
                     renameSession = renameSession,
-                    pinSession = pinSession
+                    pinSession = pinSession,
+                    watchMessages = watchMessages,
+                    readAttachment = readAttachment
                 )
             } else null
         }
