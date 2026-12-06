@@ -257,3 +257,11 @@ data class TodoItemDto(
     val createdAt: Long,
     val updatedAt: Long
 )
+
+data class AppearanceSnapshot(
+    val accent: String = "system",
+    val paletteStyle: String = "tonal_spot",
+    val uiStyle: String = "standard",
+    val pureBlack: Boolean = false,
+    val interfaceScale: Float = 1f
+)

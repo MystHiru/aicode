@@ -24,6 +24,14 @@ internal val BACKGROUND_ALPHA_KEY = floatPreferencesKey("background_alpha")
 internal val TERMINAL_THEME_KEY = stringPreferencesKey("terminal_theme_id")
 internal val THEME_PACK_SELECTION_KEY = stringPreferencesKey("theme_pack_selection")
 
+/** 旧版「界面风格」键：只用于把 CLASSIC/MUSE 迁到新外观项，新代码不再写入。 */
+internal val APP_STYLE_KEY = stringPreferencesKey("app_style")
+internal val ACCENT_COLOR_KEY = stringPreferencesKey("appearance_accent_color")
+internal val PALETTE_STYLE_KEY = stringPreferencesKey("appearance_palette_style")
+internal val UI_STYLE_KEY = stringPreferencesKey("appearance_ui_style")
+internal val PURE_BLACK_KEY = booleanPreferencesKey("appearance_pure_black")
+internal val INTERFACE_SCALE_KEY = floatPreferencesKey("appearance_interface_scale")
+
 private val APPEARANCE_MIGRATED_KEY = booleanPreferencesKey("appearance_migrated")
 
 internal val Context.themeDataStore by preferencesDataStore(
