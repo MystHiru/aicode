@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 72,
-    "identityHash": "f26008e87d651942e601b302a17a5981",
+    "identityHash": "4b077595a75f7d43db0d0788566d636c",
     "entities": [
       {
         "tableName": "agent_messages",
@@ -1122,11 +1122,71 @@
             "id"
           ]
         }
+      },
+      {
+        "tableName": "root_grants",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `realPath` TEXT NOT NULL, `operation` TEXT NOT NULL, `scope` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `revocable` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "realPath",
+            "columnName": "realPath",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "operation",
+            "columnName": "operation",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "scope",
+            "columnName": "scope",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "revocable",
+            "columnName": "revocable",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_root_grants_realPath_operation",
+            "unique": true,
+            "columnNames": [
+              "realPath",
+              "operation"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_root_grants_realPath_operation` ON `${TABLE_NAME}` (`realPath`, `operation`)"
+          }
+        ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f26008e87d651942e601b302a17a5981')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4b077595a75f7d43db0d0788566d636c')"
     ]
   }
 }
