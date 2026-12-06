@@ -127,6 +127,14 @@ internal fun PluginStoreSection(
     val languageTag = currentLanguageTag()
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedSourceId by rememberSaveable { mutableStateOf<String?>(null) }
+    // 多来源才显示来源筛选，单来源时不占版面。
+    val availableSources = remember(state.items) {
+        state.items.map { it.source }.distinctBy { it.id }
+    }
+    LaunchedEffect(availableSources, selectedSourceId) {
+        selectedSourceId?.let { id -> if (availableSources.none { it.id == id }) selectedSourceId = null }
+    }
 
     LaunchedEffect(state.preview) {
         state.preview?.let { preview ->
@@ -155,7 +163,7 @@ internal fun PluginStoreSection(
     }
 
     val activeTag = selectedTag
-    val filteredItems = remember(state.items, searchQuery, activeTag, languageTag) {
+    val filteredItems = remember(state.items, searchQuery, activeTag, selectedSourceId, languageTag) {
         val query = searchQuery.trim().lowercase()
         state.items.filter { item ->
             val matchesQuery = query.isEmpty() ||
@@ -164,7 +172,8 @@ internal fun PluginStoreSection(
                 item.plugin.author.lowercase().contains(query) ||
                 item.plugin.description.resolve(languageTag).lowercase().contains(query)
             val matchesTag = activeTag == null || activeTag in item.plugin.tags
-            matchesQuery && matchesTag
+            val matchesSource = selectedSourceId == null || item.source.id == selectedSourceId
+            matchesQuery && matchesTag && matchesSource
         }
     }
     // 安装/下载错误归属具体插件，只在该插件详情页展示；整页错误只处理索引错误。
@@ -226,6 +235,16 @@ internal fun PluginStoreSection(
                                 tags = availableTags,
                                 selected = selectedTag,
                                 onSelect = { selectedTag = it },
+                                modifier = Modifier.padding(bottom = Spacing.xs)
+                            )
+                        }
+                    }
+                    if (availableSources.size > 1) {
+                        item(key = "source-filter", contentType = "source-filter") {
+                            PluginSourceFilterRow(
+                                sources = availableSources,
+                                selected = selectedSourceId,
+                                onSelect = { selectedSourceId = it },
                                 modifier = Modifier.padding(bottom = Spacing.xs)
                             )
                         }
@@ -306,6 +325,35 @@ private fun StorePluginLogo(
 }
 
 /** 商店顶部的横向分类筛选：固定顺序展示存在的标签，选中项用主题色胶囊区分。 */
+/** 来源筛选：官方与自定义索引各占一枚胶囊，与标签筛选并列。 */
+@Composable
+private fun PluginSourceFilterRow(
+    sources: List<com.aicode.feature.plugin.data.index.PluginIndexSource>,
+    selected: String?,
+    onSelect: (String?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+    ) {
+        item(key = "all-sources") {
+            PluginTagChip(
+                text = stringResource(R.string.plugins_store_source_all),
+                selected = selected == null,
+                onClick = { onSelect(null) }
+            )
+        }
+        items(sources, key = { it.id }) { source ->
+            PluginTagChip(
+                text = source.name,
+                selected = selected == source.id,
+                onClick = { onSelect(if (selected == source.id) null else source.id) }
+            )
+        }
+    }
+}
+
 @Composable
 private fun PluginTagFilterRow(
     tags: List<String>,

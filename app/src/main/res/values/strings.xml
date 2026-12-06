@@ -2587,4 +2587,5 @@
 <string name="appearance_pure_black_desc">深色模式下把页面底色压到纯黑，省电且对比更高</string>
 <string name="appearance_pure_black_dark_only">仅深色模式生效（当前为浅色模式）</string>
 <string name="appearance_entry_desc">主题模式、配色、界面样式、缩放与纯黑</string>
+    <string name="plugins_store_source_all">全部来源</string>
 </resources>

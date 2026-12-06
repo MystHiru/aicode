@@ -2590,4 +2590,5 @@
 <string name="appearance_pure_black_desc">Use a pure black background in dark mode for higher contrast and less power use</string>
 <string name="appearance_pure_black_dark_only">Only applies in dark mode (currently light)</string>
 <string name="appearance_entry_desc">Theme mode, colors, UI style, scale and pure black</string>
+    <string name="plugins_store_source_all">All sources</string>
 </resources>
