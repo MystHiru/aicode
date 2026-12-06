@@ -305,7 +305,7 @@ private fun storeSourceBadges(item: PluginStoreItem, languageTag: String): List<
         add(stringResource(R.string.plugins_store_badge_unofficial))
     }
     unofficial.forEach { source ->
-        add(if (source.id == PluginIndexDefaults.VANTA_ID) "Vanta" else source.name)
+        add(source.name)
     }
 }
 
@@ -375,7 +375,7 @@ private fun StoreSourceFilterRow(
         )
         sources.forEach { source ->
             StoreSourceChip(
-                label = if (source.id == PluginIndexDefaults.VANTA_ID) "Vanta" else source.name,
+                label = source.name,
                 selected = selectedId == source.id,
                 onClick = { onSelect(source.id) }
             )
@@ -413,7 +413,7 @@ private fun StoreSourceHeader(
     source: PluginIndexSource,
     count: Int
 ) {
-    val label = if (source.id == PluginIndexDefaults.VANTA_ID) "Vanta" else source.name
+    val label = source.name
     Row(
         modifier = Modifier
             .fillMaxWidth()

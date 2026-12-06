@@ -36,9 +36,9 @@ object PluginIndexDefaults {
     const val OFFICIAL_URL = "https://raw.githubusercontent.com/jieapi/AiCode-Plugins-Store/main/index.json"
     const val OFFICIAL_NAME = "AiCode Plugins"
     const val OFFICIAL_ID = "aicode.official"
-    const val VANTA_URL = "https://raw.githubusercontent.com/Hye-steam/Vanta-Plugins-Store/main/index.json"
-    const val VANTA_NAME = "Vanta Plugin Store"
-    const val VANTA_ID = "vanta.community"
+    /** 曾作为内置来源提供；其条目与官方索引重复，现只用于清理历史记录。 */
+    private const val LEGACY_VANTA_ID = "vanta.community"
+    private const val LEGACY_VANTA_URL = "https://raw.githubusercontent.com/Hye-steam/Vanta-Plugins-Store/main/index.json"
 
     val official = PluginIndexSource(
         id = OFFICIAL_ID,
@@ -47,16 +47,11 @@ object PluginIndexDefaults {
         builtIn = true
     )
 
-    val vanta = PluginIndexSource(
-        id = VANTA_ID,
-        name = VANTA_NAME,
-        indexUrl = VANTA_URL,
-        builtIn = true
-    )
-
-    val builtIns = listOf(official, vanta)
+    val builtIns = listOf(official)
     val builtInIds = builtIns.map { it.id }.toSet()
     val builtInUrls = builtIns.map { it.indexUrl }.toSet()
+    val legacyIds = setOf(LEGACY_VANTA_ID)
+    val legacyUrls = setOf(LEGACY_VANTA_URL)
 }
 
 @Serializable
@@ -71,7 +66,7 @@ private data class StoredSource(
 private data class StoredSources(val sources: List<StoredSource> = emptyList())
 
 /**
- * 内置索引按 AiCode、Vanta 的顺序显示，自定义索引随后按输入顺序排列。
+ * 内置只保留 AiCode 官方索引，自定义索引按输入顺序排列。
  */
 @Singleton
 class PluginIndexSourceRepository @Inject constructor(
@@ -88,6 +83,7 @@ class PluginIndexSourceRepository @Inject constructor(
             }
             stored.sources
                 .filterNot { it.id in PluginIndexDefaults.builtInIds || it.indexUrl in PluginIndexDefaults.builtInUrls }
+                .filterNot { it.id in PluginIndexDefaults.legacyIds || it.indexUrl in PluginIndexDefaults.legacyUrls }
                 .map { it.toModel() }
                 .forEach(::add)
         }
