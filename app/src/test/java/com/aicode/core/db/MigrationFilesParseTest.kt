@@ -44,6 +44,11 @@ class MigrationFilesParseTest {
             (versions.first()..versions.last()).toList(), versions)
         val schemaVer = Regex("const val SCHEMA_VERSION = (\\d+)")
             .find(dbSource.readText())?.groupValues?.get(1)?.toInt()
-        assertEquals("SCHEMA_VERSION 必须等于最大迁移版本", versions.last(), schemaVer)
+        // Kotlin 迁移（MigrationRepair）可能把版本继续往上推，取两者最大值。
+        val kotlinMax = Regex("object : Migration\\((\\d+),\\s*(\\d+)\\)")
+            .findAll(File("src/main/java/com/aicode/core/db/MigrationRepair.kt").readText())
+            .mapNotNull { it.groupValues.getOrNull(2)?.toIntOrNull() }
+            .maxOrNull() ?: versions.last()
+        assertEquals("SCHEMA_VERSION 必须等于最大迁移版本", maxOf(versions.last(), kotlinMax), schemaVer)
     }
 }
