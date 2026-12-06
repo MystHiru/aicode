@@ -1,5 +1,19 @@
 package com.aicode.feature.settings.presentation.component
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Slider
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import com.aicode.core.theme.AccentColor
+import com.aicode.core.theme.PaletteStyle
+import com.aicode.core.theme.UiStyle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -46,7 +60,17 @@ internal fun AppearanceSettingsSection(
     onModeSelected: (AppThemeMode) -> Unit,
     onPresetSelected: (String) -> Unit,
     onDynamicColorChanged: (Boolean) -> Unit,
-    onOpenThemePacks: () -> Unit
+    onOpenThemePacks: () -> Unit,
+    accentColor: com.aicode.core.theme.AccentColor,
+    paletteStyle: com.aicode.core.theme.PaletteStyle,
+    uiStyle: com.aicode.core.theme.UiStyle,
+    pureBlack: Boolean,
+    interfaceScale: Float,
+    onAccentColorSelected: (com.aicode.core.theme.AccentColor) -> Unit,
+    onPaletteStyleSelected: (com.aicode.core.theme.PaletteStyle) -> Unit,
+    onUiStyleSelected: (com.aicode.core.theme.UiStyle) -> Unit,
+    onPureBlackChanged: (Boolean) -> Unit,
+    onInterfaceScaleChanged: (Float) -> Unit
 ) {
     val useDynamicColor = isDynamicColorSupported && dynamicColorEnabled
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -138,9 +162,153 @@ internal fun AppearanceSettingsSection(
                     } else stringResource(R.string.appearance_pack_entry_desc),
                     onClick = onOpenThemePacks
                 )
+                SettingsDivider()
+                Column(modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
+                    OptionLabel(stringResource(R.string.appearance_palette_style))
+                    ChipRow(
+                        options = PaletteStyle.entries.map { style -> style to stringResource(style.labelRes) },
+                        selected = paletteStyle,
+                        onSelect = onPaletteStyleSelected
+                    )
+                }
+                SettingsDivider()
+                Column(modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
+                    OptionLabel(stringResource(R.string.appearance_accent_color))
+                    AccentRow(selected = accentColor, onSelect = onAccentColorSelected)
+                }
+                SettingsDivider()
+                Column(modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
+                    OptionLabel(stringResource(R.string.appearance_ui_style))
+                    ChipRow(
+                        options = UiStyle.entries.map { style -> style to stringResource(style.labelRes) },
+                        selected = uiStyle,
+                        onSelect = onUiStyleSelected
+                    )
+                }
+                SettingsDivider()
+                SettingsRow(
+                    title = stringResource(R.string.appearance_pure_black),
+                    subtitle = stringResource(R.string.appearance_pure_black_desc),
+                    trailing = {
+                        AppSwitch(checked = pureBlack, onCheckedChange = onPureBlackChanged)
+                    }
+                )
+                SettingsDivider()
+                Column(modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.appearance_interface_scale),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "${(interfaceScale * 100).toInt()}%",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Slider(
+                        value = interfaceScale,
+                        onValueChange = onInterfaceScaleChanged,
+                        valueRange = 0.85f..1.15f,
+                        steps = 5
+                    )
+                }
             }
         }
     }
+}
+
+/** 横向可滚动单选 chips，选项多时不会挤爆窄屏。 */
+@Composable
+private fun <T> ChipRow(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    enabled: Boolean = true
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        contentPadding = PaddingValues(vertical = 2.dp)
+    ) {
+        items(options) { (value, label) ->
+            FilterChip(
+                selected = value == selected,
+                onClick = { if (enabled) onSelect(value) },
+                enabled = enabled,
+                label = { Text(label) },
+                leadingIcon = if (value == selected) {
+                    {
+                        Icon(
+                            imageVector = FeatherIcons.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                } else null
+            )
+        }
+    }
+}
+
+/** 强调色色点：系统色用空心圆表示「跟随主题」。 */
+@Composable
+private fun AccentRow(
+    selected: com.aicode.core.theme.AccentColor,
+    onSelect: (com.aicode.core.theme.AccentColor) -> Unit
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+        contentPadding = PaddingValues(vertical = 4.dp)
+    ) {
+        items(com.aicode.core.theme.AccentColor.entries) { accent ->
+            val isSelected = accent == selected
+            val swatch = accent.color ?: MaterialTheme.colorScheme.primary
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(swatch)
+                    .border(
+                        width = if (isSelected) 3.dp else 1.dp,
+                        color = if (isSelected) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.outlineVariant,
+                        shape = CircleShape
+                    )
+                    .clickable { onSelect(accent) },
+                contentAlignment = Alignment.Center
+            ) {
+                if (accent.color == null) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.onPrimary)
+                    )
+                }
+                if (isSelected) {
+                    Icon(
+                        imageVector = FeatherIcons.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OptionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(bottom = Spacing.xs)
+    )
 }
 
 @Composable
