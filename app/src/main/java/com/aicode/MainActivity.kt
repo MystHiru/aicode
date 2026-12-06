@@ -188,6 +188,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var themePacks: ThemePackRepository
 
+    @Inject
+    lateinit var themeSettings: com.aicode.feature.settings.data.repository.ThemeSettingsRepository
+
     /** 屏幕常亮开关：只在 App 前台约束屏幕，切后台由系统自动失效。 */
     @Inject
     lateinit var screenOnSettings: ScreenOnSettingsRepository
@@ -386,10 +389,31 @@ class MainActivity : ComponentActivity() {
                 browserManager.setAppDarkTheme(darkTheme)
             }
 
+            val accentColor by themeSettings.accentColorFlow.collectAsStateWithLifecycle(
+                initialValue = com.aicode.core.theme.AccentColor.SYSTEM
+            )
+            val paletteStyle by themeSettings.paletteStyleFlow.collectAsStateWithLifecycle(
+                initialValue = com.aicode.core.theme.PaletteStyle.TONAL_SPOT
+            )
+            val uiStyle by themeSettings.uiStyleFlow.collectAsStateWithLifecycle(
+                initialValue = com.aicode.core.theme.UiStyle.STANDARD
+            )
+            val pureBlack by themeSettings.pureBlackFlow.collectAsStateWithLifecycle(initialValue = false)
+            val interfaceScale by themeSettings.interfaceScaleFlow.collectAsStateWithLifecycle(
+                initialValue = com.aicode.core.theme.AppearanceOptions.DEFAULT_SCALE
+            )
+
             AIEditorTheme(
                 darkTheme = darkTheme,
                 preset = AppThemePreset.findById(appearance.settings.presetId),
                 dynamicColor = appearance.settings.dynamicColor,
+                appearance = com.aicode.core.theme.AppearanceOptions(
+                    accent = accentColor,
+                    paletteStyle = paletteStyle,
+                    uiStyle = uiStyle,
+                    pureBlack = pureBlack,
+                    interfaceScale = interfaceScale
+                ),
                 packedColors = appearance.settings.selection.packs[ThemePackSlot.APP]?.spec?.app,
                 icons = appearance.icons
             ) {
