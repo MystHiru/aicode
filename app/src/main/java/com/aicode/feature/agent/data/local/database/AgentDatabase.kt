@@ -40,7 +40,7 @@ abstract class AgentDatabase : RoomDatabase() {
     abstract fun rootGrantDao(): RootGrantDao
 
     companion object {
-        const val SCHEMA_VERSION = 72
+        const val SCHEMA_VERSION = 73
 
         /** 数据库文件名（落在 `databases/` 下，另有 Room 默认 WAL 模式产生的 `-wal`/`-shm`）。 */
         const val DATABASE_NAME = "aicode_agent_db"

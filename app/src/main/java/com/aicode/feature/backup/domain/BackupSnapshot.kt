@@ -28,6 +28,7 @@ data class BackupSnapshot(
     val themeMode: String? = null,
     val themePresetId: String? = null,
     val dynamicColorEnabled: Boolean = false,
+    val appearance: AppearanceSnapshot? = null,
     val keepaliveEnabled: Boolean = false,
     val liveNotificationEnabled: Boolean = false,
     val screenOnEnabled: Boolean = false,
@@ -67,6 +68,7 @@ data class BackupMetadata(
     val themeMode: String? = null,
     val themePresetId: String? = null,
     val dynamicColorEnabled: Boolean = false,
+    val appearance: AppearanceSnapshot? = null,
     val keepaliveEnabled: Boolean = false,
     val liveNotificationEnabled: Boolean = false,
     val screenOnEnabled: Boolean = false,
@@ -110,6 +112,7 @@ fun BackupSnapshot.toMetadata() = BackupMetadata(
     themeMode = themeMode,
     themePresetId = themePresetId,
     dynamicColorEnabled = dynamicColorEnabled,
+    appearance = appearance,
     keepaliveEnabled = keepaliveEnabled,
     liveNotificationEnabled = liveNotificationEnabled,
     screenOnEnabled = screenOnEnabled,
@@ -258,6 +261,7 @@ data class TodoItemDto(
     val updatedAt: Long
 )
 
+@Serializable
 data class AppearanceSnapshot(
     val accent: String = "system",
     val paletteStyle: String = "tonal_spot",

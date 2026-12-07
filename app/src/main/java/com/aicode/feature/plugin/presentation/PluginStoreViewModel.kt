@@ -3,6 +3,8 @@ package com.aicode.feature.plugin.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aicode.core.util.FileLogger
+import com.aicode.feature.plugin.data.PluginRecord
+import com.aicode.feature.plugin.data.SOURCE_DEVELOPMENT
 import com.aicode.feature.plugin.data.index.NoMatchingReleaseException
 import com.aicode.feature.plugin.data.index.PluginIndexClient
 import com.aicode.feature.plugin.data.index.PluginIndexException
@@ -135,13 +137,15 @@ class PluginStoreViewModel @Inject constructor(
         }
         viewModelScope.launch {
             manager.plugins.collect { installed ->
-                val versions = installed.associate { it.id to it.record.version }
+                val records = installed.associate { it.id to it.record }
                 _state.update { current ->
                     val updatedItems = current.items.map { item ->
-                        val version = versions[item.plugin.id]
+                        val record = records[item.plugin.id]
                         item.copy(
-                            installedVersion = version,
-                            updateAvailable = isNewer(item.plugin.version, version)
+                            installedVersion = record?.version,
+                            updateAvailable = isUpdateFor(
+                                item.compatible, item.plugin.version, item.plugin.repository, item.source, record
+                            )
                         )
                     }
                     current.copy(
@@ -224,14 +228,14 @@ class PluginStoreViewModel @Inject constructor(
         val token = ++loadToken
         _state.update { it.copy(loading = true, refreshing = it.items.isNotEmpty(), error = null) }
         viewModelScope.launch(Dispatchers.IO) {
-            val installed = manager.plugins.value.associate { it.id to it.record.version }
+            val records = manager.plugins.value.associate { it.id to it.record }
             val previous = _state.value.items.groupBy { it.source.id }
             val cachedItems = mutableListOf<PluginStoreItem>()
             sources.forEach { source ->
                 if (token != loadToken) return@launch
                 val cached = runCatching { client.readCachedIndex(source) }.getOrNull()
                 if (cached != null) {
-                    cachedItems += storeItems(source, cached.index.plugins, installed)
+                    cachedItems += storeItems(source, cached.index.plugins, records)
                 } else {
                     cachedItems += previous[source.id].orEmpty()
                 }
@@ -253,7 +257,7 @@ class PluginStoreViewModel @Inject constructor(
                 val result = runCatching { client.fetchIndex(source, forceRefresh = force) }
                 if (token != loadToken) return@launch
                 result.onSuccess { snapshot ->
-                    items += storeItems(source, snapshot.index.plugins, installed)
+                    items += storeItems(source, snapshot.index.plugins, records)
                     if (!snapshot.stale) {
                         sourceRepository.markFetched(source.id, snapshot.fetchedAt)
                     }
@@ -288,18 +292,39 @@ class PluginStoreViewModel @Inject constructor(
         }
     }
 
+    /**
+     * 更新只认「已安装记录的原索引 + 原仓库」：同一插件在别的来源上出现新版本时，
+     * 那是另一条安装渠道，不能当作本安装的更新，否则点一下就会把记录换到别的来源。
+     * 本地 ZIP 与开发侧载同样不参与在线更新判定。
+     */
+    private fun isUpdateFor(
+        compatible: Boolean,
+        version: String?,
+        repository: String,
+        source: PluginIndexSource,
+        record: PluginRecord?
+    ): Boolean {
+        if (!compatible || record == null) return false
+        if (record.sourceKind == SOURCE_DEVELOPMENT) return false
+        if (record.origin != PluginInstallOrigin.KIND_INDEX) return false
+        if (record.indexUrl != source.indexUrl) return false
+        if (record.repository != repository) return false
+        return isNewer(version, record.version)
+    }
+
     private fun storeItems(
         source: PluginIndexSource,
         plugins: List<PluginIndexPlugin>,
-        installed: Map<String, String>
+        records: Map<String, PluginRecord>
     ): List<PluginStoreItem> = plugins.map { plugin ->
-        val installedVersion = installed[plugin.id]
+        val record = records[plugin.id]
+        val compatible = client.isCompatible(plugin)
         PluginStoreItem(
             plugin = plugin,
             source = source,
-            installedVersion = installedVersion,
-            updateAvailable = isNewer(plugin.version, installedVersion),
-            compatible = client.isCompatible(plugin),
+            installedVersion = record?.version,
+            updateAvailable = isUpdateFor(compatible, plugin.version, plugin.repository, source, record),
+            compatible = compatible,
             official = PluginOfficialRepositories.isOfficial(plugin.repository)
         )
     }
@@ -444,16 +469,9 @@ class PluginStoreViewModel @Inject constructor(
         return left > right
     }
 
-    /** 每个插件取一个可用的最高版本，同一插件出现在多个来源时只提示一次。 */
+    /** 每个插件最多一条更新提示；只有原渠道条目会亮起，因此这里不做跨来源挑选。 */
     private fun updatesOf(items: List<PluginStoreItem>): Map<String, PluginStoreItem> =
-        items.asSequence()
-            .filter { it.updateAvailable && it.compatible }
-            .groupBy { it.plugin.id }
-            .mapValues { (_, candidates) ->
-                candidates.maxByOrNull { item ->
-                    item.plugin.version?.let(SemVer::parse) ?: SemVer(0, 0, 0)
-                }!!
-            }
+        items.filter { it.updateAvailable && it.compatible }.associateBy { it.plugin.id }
 
     private companion object {
         const val TAG = "PluginStoreViewModel"

@@ -64,6 +64,52 @@ class MigrationTest {
         db.close()
     }
 
+    @Test
+    fun migrateFork72KeepsExistingGrant() {
+        helper.createDatabase(dbName, 72).use { db ->
+            db.execSQL("INSERT INTO root_grants VALUES ('saved', '/example', 'write', 'always', 1, 1)")
+        }
+
+        val db = Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
+            .addMigrations(*MigrationLoader.loadMigrations(context))
+            .build()
+        try {
+            db.openHelper.writableDatabase.query("SELECT id FROM root_grants").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("saved", cursor.getString(0))
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun migratePreview72RestoresMissingTableWithoutClearingData() {
+        helper.createDatabase(dbName, 72).use { db ->
+            db.execSQL("UPDATE room_master_table SET identity_hash = 'f26008e87d651942e601b302a17a5981' WHERE id = 42")
+            db.execSQL("DROP TABLE root_grants")
+            db.execSQL("CREATE TABLE existing_data (value TEXT NOT NULL)")
+            db.execSQL("INSERT INTO existing_data VALUES ('preserved')")
+        }
+
+        val db = Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
+            .addMigrations(*MigrationLoader.loadMigrations(context))
+            .build()
+        try {
+            val sqlite = db.openHelper.writableDatabase
+            sqlite.query("SELECT count(*) FROM root_grants").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+            }
+            sqlite.query("SELECT value FROM existing_data").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("preserved", cursor.getString(0))
+            }
+        } finally {
+            db.close()
+        }
+    }
+
     /**
      * 非正常降级会留下「user_version 落后于 migration_history」的库：旧版的
      * fallbackToDestructiveMigration 只 DROP Room 实体表再按旧 schema 重建（migration_history

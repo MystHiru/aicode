@@ -304,17 +304,12 @@ fun SettingsScreen(
     val goalMaxTurns by viewModel.goalMaxTurns.collectAsStateWithLifecycle()
     val goalMaxTokens by viewModel.goalMaxTokens.collectAsStateWithLifecycle()
     val deleteExternalWorkspaceSessions by viewModel.deleteExternalWorkspaceSessions.collectAsStateWithLifecycle()
-    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
-    val accentColor by viewModel.accentColor.collectAsStateWithLifecycle()
-    val paletteStyle by viewModel.paletteStyle.collectAsStateWithLifecycle()
-    val uiStyle by viewModel.uiStyle.collectAsStateWithLifecycle()
-    val pureBlack by viewModel.pureBlack.collectAsStateWithLifecycle()
-    val interfaceScale by viewModel.interfaceScale.collectAsStateWithLifecycle()
-    val themePresetId by viewModel.themePresetId.collectAsStateWithLifecycle()
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
+    val themeMode = appearance.mode
+    val themePresetId = appearance.presetId
     val themePackSelection = appearance.selection
     val appThemePackName = themePackSelection.packs[ThemePackSlot.APP]?.spec?.name
-    val dynamicColorEnabled by viewModel.dynamicColorEnabled.collectAsStateWithLifecycle()
+    val dynamicColorEnabled = appearance.dynamicColor
     val backgroundImagePath by viewModel.backgroundImagePath.collectAsStateWithLifecycle()
     val backgroundAlpha by viewModel.backgroundAlpha.collectAsStateWithLifecycle()
     val languageTag by viewModel.languageTag.collectAsStateWithLifecycle()
@@ -1407,11 +1402,7 @@ fun SettingsScreen(
                     onPresetSelected = viewModel::setThemePreset,
                     onDynamicColorChanged = viewModel::setDynamicColorEnabled,
                     onOpenThemePacks = { section = SettingsSection.ThemePacks },
-                    accentColor = accentColor,
-                    paletteStyle = paletteStyle,
-                    uiStyle = uiStyle,
-                    pureBlack = pureBlack,
-                    interfaceScale = interfaceScale,
+                    options = appearance.options,
                     onAccentColorSelected = viewModel::setAccentColor,
                     onPaletteStyleSelected = viewModel::setPaletteStyle,
                     onUiStyleSelected = viewModel::setUiStyle,

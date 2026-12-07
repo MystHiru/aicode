@@ -65,6 +65,7 @@ object MigrationLoader {
             migrations.add(FileMigration(version, fileName, statements))
         }
         
+        migrations += listOf(MIGRATION_70_71, MIGRATION_71_72, MIGRATION_72_73)
         return migrations.toTypedArray()
     }
 }

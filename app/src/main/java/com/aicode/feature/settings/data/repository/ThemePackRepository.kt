@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.aicode.core.theme.AppThemePreset
+import com.aicode.core.theme.AppearanceOptions
 import com.aicode.core.theme.PreparedThemePack
 import com.aicode.core.theme.STARTUP_THEME_ICON_KEYS
 import com.aicode.core.theme.ThemeIconEntry
@@ -107,7 +108,8 @@ internal data class AppearanceConfiguration(
     val backgroundAlpha: Float,
     val startupBackgroundPath: String?,
     val terminalThemeId: String? = null,
-    val personalBackgroundPath: String? = null
+    val personalBackgroundPath: String? = null,
+    val options: AppearanceOptions = AppearanceOptions()
 ) {
     fun wholeThemePack(dynamicColorActive: Boolean): PreparedThemePack? {
         val appPack = selection.packs[ThemePackSlot.APP] ?: return null
@@ -194,7 +196,8 @@ class ThemePackRepository @Inject constructor(@param:ApplicationContext private 
             } else personalAlpha,
             startupBackgroundPath = if (packagedImage != null) background?.let { asset(it, STARTUP_BACKGROUND_FILE)?.absolutePath } else null,
             terminalThemeId = prefs[TERMINAL_THEME_KEY],
-            personalBackgroundPath = personalImage
+            personalBackgroundPath = personalImage,
+            options = prefs.appAppearanceOptions()
         )
     }
 

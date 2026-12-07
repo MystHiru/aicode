@@ -95,6 +95,39 @@ val MIGRATION_71_72 = object : Migration(71, 72) {
     }
 }
 
+/**
+ * 72 → 73：补齐旧 fork 与上游移植预览包同号异构时缺失的表；
+ * 同时补齐更早的 fork 占用过 64 号迁移而跳过的工作流列。
+ * 已有表和行保持原样，由 Room 在迁移完成后重新校验。
+ */
+val MIGRATION_72_73 = object : Migration(72, 73) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        val statements = buildList {
+            if (!db.hasColumn("chat_sessions", "workflowId")) {
+                add("ALTER TABLE chat_sessions ADD COLUMN workflowId TEXT DEFAULT NULL")
+            }
+            if (!db.hasColumn("chat_sessions", "workflowState")) {
+                add("ALTER TABLE chat_sessions ADD COLUMN workflowState TEXT DEFAULT NULL")
+            }
+            add(
+                """CREATE TABLE IF NOT EXISTS root_grants (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    realPath TEXT NOT NULL,
+                    operation TEXT NOT NULL,
+                    scope TEXT NOT NULL,
+                    createdAt INTEGER NOT NULL,
+                    revocable INTEGER NOT NULL DEFAULT 1
+                )""".trimIndent()
+            )
+            add(
+                "CREATE UNIQUE INDEX IF NOT EXISTS index_root_grants_realPath_operation " +
+                    "ON root_grants (realPath, operation)"
+            )
+        }
+        FileMigration(73, "73_align_fork_schema", statements).migrate(db)
+    }
+}
+
 private fun SupportSQLiteDatabase.addColumnIfMissing(table: String, column: String, ddl: String) {
     if (!hasColumn(table, column)) {
         execSQL("ALTER TABLE `$table` ADD COLUMN `$column` $ddl")

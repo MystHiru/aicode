@@ -61,17 +61,18 @@ internal fun AppearanceSettingsSection(
     onPresetSelected: (String) -> Unit,
     onDynamicColorChanged: (Boolean) -> Unit,
     onOpenThemePacks: () -> Unit,
-    accentColor: com.aicode.core.theme.AccentColor,
-    paletteStyle: com.aicode.core.theme.PaletteStyle,
-    uiStyle: com.aicode.core.theme.UiStyle,
-    pureBlack: Boolean,
-    interfaceScale: Float,
+    options: com.aicode.core.theme.AppearanceOptions,
     onAccentColorSelected: (com.aicode.core.theme.AccentColor) -> Unit,
     onPaletteStyleSelected: (com.aicode.core.theme.PaletteStyle) -> Unit,
     onUiStyleSelected: (com.aicode.core.theme.UiStyle) -> Unit,
     onPureBlackChanged: (Boolean) -> Unit,
     onInterfaceScaleChanged: (Float) -> Unit
 ) {
+    val accentColor = options.accent
+    val paletteStyle = options.paletteStyle
+    val uiStyle = options.uiStyle
+    val pureBlack = options.pureBlack
+    val interfaceScale = options.interfaceScale
     val useDynamicColor = isDynamicColorSupported && dynamicColorEnabled
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val activePreset = AppThemePreset.findById(presetId)

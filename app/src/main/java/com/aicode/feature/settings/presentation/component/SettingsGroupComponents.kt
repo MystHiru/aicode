@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aicode.R
+import com.aicode.core.theme.Radius
 import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.ThemeIcon
 import com.aicode.core.theme.ThemeIconRole
@@ -120,7 +121,7 @@ internal fun SettingsGroup(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(Radius.lg),
         color = MaterialTheme.semanticColors.cardSurface,
         shadowElevation = 0.dp
     ) {
@@ -142,10 +143,10 @@ internal fun LazyGroupItem(
     content: @Composable () -> Unit
 ) {
     val shape = RoundedCornerShape(
-        topStart = if (index == 0) 14.dp else 0.dp,
-        topEnd = if (index == 0) 14.dp else 0.dp,
-        bottomStart = if (index == lastIndex) 14.dp else 0.dp,
-        bottomEnd = if (index == lastIndex) 14.dp else 0.dp
+        topStart = if (index == 0) Radius.lg else 0.dp,
+        topEnd = if (index == 0) Radius.lg else 0.dp,
+        bottomStart = if (index == lastIndex) Radius.lg else 0.dp,
+        bottomEnd = if (index == lastIndex) Radius.lg else 0.dp
     )
     Column(
         modifier = modifier

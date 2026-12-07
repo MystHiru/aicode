@@ -49,23 +49,27 @@ jobs:
           echo "tag version (without v) = $tag_ver"
           echo "✓ tag 将直接驱动应用 versionName ($tag_ver)"
 
-      # 校验 versionCode 单调递增：versionCode = git commit count，rebase/squash 改写历史
-      # 可能让 commit count 变小，导致新版本 versionCode < 旧版本、升级判定失效。
-      # 取按提交时间倒序最近的非当前 tag，算其 commit count，要求当前 HEAD 不小于上个 Release。
+      # 对比当前版本和最近的历史 tag。各版本按自己的提交数与版本偏移量计算 versionCode。
       # 允许相等：rc 转正式版时常在同一提交上打 tag，versionCode 相等是正常的。
       # 仅打 tag 触发时校验；workflow_dispatch（手动，无 tag）跳过。
       - name: Verify versionCode monotonic
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           set -e
-          cur_vc=$(git rev-list --count HEAD)
-          prev_tag=$(git tag --sort=-creatordate | grep -vE "^${GITHUB_REF_NAME}$" | head -1)
+          version_code_at() {
+            local ref="$1" count offset
+            count=$(git rev-list --count "$ref")
+            offset=$(git show "${ref}:gradle.properties" | awk -F= '$1 == "aicode.versionCodeOffset" { print $2 }')
+            echo "$((count + ${offset:-0}))"
+          }
+          cur_vc=$(version_code_at HEAD)
+          prev_tag=$(git tag --sort=-creatordate | grep -vxF "$GITHUB_REF_NAME" | head -1)
           if [[ -z "$prev_tag" ]]; then
             echo "无历史 tag，跳过 versionCode 单调校验（首次发版）"
-            echo "当前 versionCode(commit count) = $cur_vc"
+            echo "当前 versionCode = $cur_vc"
             exit 0
           fi
-          prev_vc=$(git rev-list --count "$prev_tag")
+          prev_vc=$(version_code_at "$prev_tag")
           echo "上个 Release($prev_tag) versionCode = $prev_vc"
           echo "当前(${GITHUB_REF_NAME}) versionCode     = $cur_vc"
           if [[ "$cur_vc" -lt "$prev_vc" ]]; then

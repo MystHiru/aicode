@@ -637,28 +637,6 @@ class SettingsViewModel @Inject constructor(
     private val _deleteExternalWorkspaceSessions = MutableStateFlow(false)
     val deleteExternalWorkspaceSessions: StateFlow<Boolean> = _deleteExternalWorkspaceSessions.asStateFlow()
 
-    private val _themeMode = MutableStateFlow(AppThemeMode.AUTO)
-    val themeMode: StateFlow<AppThemeMode> = _themeMode.asStateFlow()
-
-    private val _themePresetId = MutableStateFlow<String?>(null)
-    val themePresetId: StateFlow<String?> = _themePresetId.asStateFlow()
-
-    private val _dynamicColorEnabled = MutableStateFlow(false)
-    val dynamicColorEnabled: StateFlow<Boolean> = _dynamicColorEnabled.asStateFlow()
-
-    private val _appearanceOptions = MutableStateFlow(com.aicode.core.theme.AppearanceOptions())
-
-    val accentColor: StateFlow<com.aicode.core.theme.AccentColor> =
-        _appearanceOptions.map { it.accent }.stateIn(viewModelScope, SharingStarted.Eagerly, com.aicode.core.theme.AccentColor.SYSTEM)
-    val paletteStyle: StateFlow<com.aicode.core.theme.PaletteStyle> =
-        _appearanceOptions.map { it.paletteStyle }.stateIn(viewModelScope, SharingStarted.Eagerly, com.aicode.core.theme.PaletteStyle.TONAL_SPOT)
-    val uiStyle: StateFlow<com.aicode.core.theme.UiStyle> =
-        _appearanceOptions.map { it.uiStyle }.stateIn(viewModelScope, SharingStarted.Eagerly, com.aicode.core.theme.UiStyle.STANDARD)
-    val pureBlack: StateFlow<Boolean> =
-        _appearanceOptions.map { it.pureBlack }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val interfaceScale: StateFlow<Float> =
-        _appearanceOptions.map { it.interfaceScale }.stateIn(viewModelScope, SharingStarted.Eagerly, com.aicode.core.theme.AppearanceOptions.DEFAULT_SCALE)
-
     internal val appearance = themePacks.appearanceFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppearanceConfiguration.Default)
     internal val availableThemePacks = pluginManager.plugins
@@ -1110,39 +1088,6 @@ class SettingsViewModel @Inject constructor(
             launch {
                 generalSettingsRepository.deleteExternalWorkspaceSessionsFlow.collectLatest {
                     _deleteExternalWorkspaceSessions.value = it
-                }
-            }
-
-            launch {
-                themeSettingsRepository.themeModeFlow.collectLatest {
-                    _themeMode.value = it
-                }
-            }
-
-            launch {
-                themeSettingsRepository.themePresetIdFlow.collectLatest {
-                    _themePresetId.value = it
-                }
-            }
-
-            launch {
-                themeSettingsRepository.dynamicColorFlow.collectLatest {
-                // 外观项合并成一份快照，供设置页与主界面共用。
-                viewModelScope.launch {
-                    combine(
-                        themeSettingsRepository.accentColorFlow,
-                        themeSettingsRepository.paletteStyleFlow,
-                        themeSettingsRepository.uiStyleFlow,
-                        themeSettingsRepository.pureBlackFlow,
-                        themeSettingsRepository.interfaceScaleFlow
-                    ) { accent, palette, ui, black, scale ->
-                        com.aicode.core.theme.AppearanceOptions(
-                            accent = accent, paletteStyle = palette, uiStyle = ui,
-                            pureBlack = black, interfaceScale = scale
-                        )
-                    }.collect { _appearanceOptions.value = it }
-                }
-                    _dynamicColorEnabled.value = it
                 }
             }
 

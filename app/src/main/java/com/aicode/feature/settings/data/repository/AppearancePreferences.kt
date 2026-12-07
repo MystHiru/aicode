@@ -11,6 +11,10 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.aicode.core.datastore.preferencesCorruptionHandler
+import com.aicode.core.theme.AccentColor
+import com.aicode.core.theme.AppearanceOptions
+import com.aicode.core.theme.PaletteStyle
+import com.aicode.core.theme.UiStyle
 import com.aicode.feature.terminal.data.repository.terminalDataStore
 import kotlinx.coroutines.flow.first
 
@@ -79,3 +83,12 @@ internal fun Preferences.appThemeMode(): AppThemeMode =
     AppThemeMode.fromPersisted(this[THEME_MODE_KEY])
         ?: this[DARK_THEME_KEY]?.let { if (it) AppThemeMode.DARK else AppThemeMode.LIGHT }
         ?: AppThemeMode.AUTO
+
+internal fun Preferences.appAppearanceOptions() = AppearanceOptions(
+    accent = AccentColor.fromId(this[ACCENT_COLOR_KEY]),
+    paletteStyle = PaletteStyle.fromId(this[PALETTE_STYLE_KEY]),
+    uiStyle = this[UI_STYLE_KEY]?.let(UiStyle::fromId)
+        ?: if (this[APP_STYLE_KEY] == "MUSE") UiStyle.MIUIX else UiStyle.STANDARD,
+    pureBlack = this[PURE_BLACK_KEY] == true,
+    interfaceScale = AppearanceOptions.normalizeScale(this[INTERFACE_SCALE_KEY] ?: AppearanceOptions.DEFAULT_SCALE)
+)
